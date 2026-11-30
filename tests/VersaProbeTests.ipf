@@ -143,7 +143,7 @@ End
 // It refuses an existing Macro_VP folder; no live experiment data are renamed.
 Function VPT_Run()
 
-	if(DataFolderExists("root:Macro_VP") || DataFolderExists("root:VPT_TestData") || WinType("VPT_AnalysisPanel") || WinType("UPS_analysis") || WinType("VP_IP_vs_bias") || WinType("VP_bias_table"))
+	if(DataFolderExists("root:Macro_VP") || DataFolderExists("root:VPT_TestData") || WinType("VPT_AnalysisPanel") || WinType("UPS_analysis") || WinType("VP_IP_vs_bias") || WinType("VP_Ecut_vs_bias") || WinType("VP_VBM_vs_bias") || WinType("VP_bias_table"))
 		Abort "VPT_Run requires a disposable empty experiment. Use VPT_Core for isolated helper checks."
 	endif
 	VPT_Core()
@@ -160,6 +160,8 @@ Function VPT_Run()
 	DoWindow/K VPT_LongNameGraph
 	DoWindow/K VPT_AnalysisPanel
 	DoWindow/K VP_IP_vs_bias
+	DoWindow/K VP_Ecut_vs_bias
+	DoWindow/K VP_VBM_vs_bias
 	DoWindow/K VP_bias_table
 	SetDataFolder previous
 	KillDataFolder/Z root:Macro_VP
@@ -323,6 +325,7 @@ Function VPT_FitIntegration()
 	Cursor/K B
 	VPT_Assert(VP_ValidateCursors("A", "B", 3, p1, p2) < 0, "missing cursor rejected")
 	DoWindow/K VPT_FitGraph
+	VPT_REELSAxis()
 	VPT_LongNameFit()
 End
 
@@ -488,12 +491,18 @@ Function VPT_FillAndDraw()
 	VP_RecordResult(biasedSource, 1)
 	VPT_Assert(vbm0 == 0.8 && abs(ip0 - 5.72) < 1e-9, "a biased-spectrum VBM leaves the 0 V VBM and IP(0 V) unchanged")
 	VP_ExtrapolateBiasIP(1)
-	VPT_Assert(WinType("VP_IP_vs_bias") == 1, "extrapolation graph created")
+	VPT_Assert(WinType("VP_IP_vs_bias") == 1 && WinType("VP_Ecut_vs_bias") == 1 && WinType("VP_VBM_vs_bias") == 1, "E_cut-off, E_VBM, and IP graphs created")
 	VP_ExtrapolateBiasIP(1)
-	VPT_Assert(ItemsInList(TraceNameList("VP_IP_vs_bias", ";", 1)) == 3, "redrawing does not duplicate traces")
+	VPT_Assert(ItemsInList(TraceNameList("VP_IP_vs_bias", ";", 1)) == 2 && ItemsInList(TraceNameList("VP_Ecut_vs_bias", ";", 1)) == 2, "redrawing does not duplicate traces")
+	WAVE fitVBM = root:Macro_VP:UPS_bias:fit_EVBM_bias
+	VPT_Assert(abs(fitVBM(0) - 1) < 1e-9, "E_VBM fit line passes the synthetic 0 V VBM")
+	string fitText = StringByKey("TEXT", AnnotationInfo("VP_Ecut_vs_bias", "text_fit"), ":", ";")
+	VPT_Assert(strsearch(fitText, "y = 0.980x + ", 0) >= 0, "E_cut-off fit equation shown")
 	VP_ShowBiasTable()
 	VPT_Assert(WinType("VP_bias_table") == 2, "bias table shown")
 	DoWindow/K VP_IP_vs_bias
+	DoWindow/K VP_Ecut_vs_bias
+	DoWindow/K VP_VBM_vs_bias
 	DoWindow/K VP_bias_table
 	WAVE biasW = root:Macro_VP:UPS_bias:Bias_V
 	WAVE ipW   = root:Macro_VP:UPS_bias:IP_bias
@@ -507,4 +516,33 @@ Function VPT_SetSyntheticBias(variable bias, string source)
 	variable vbm  = 1 + bias
 	variable ecut = 21.22 - (5.72 + 0.02 * bias) + vbm
 	VPT_Assert(VP_SetBiasEdge(bias, 1, vbm, source) == 0 && VP_SetBiasEdge(bias, 2, ecut, source) == 0, "bias edges stored")
+End
+
+// Invented REELS edge: fits on an *_Eloss axis give Eg directly; a kinetic-energy axis is 1000 − x.
+Function VPT_REELSAxis()
+
+	Make/O/D/N=12 reelsY, reels_Eloss = 10 + p, reels_KE = 10 + p
+	reelsY[0, 2]  = 2 * reels_Eloss[p] - 20
+	reelsY[3, 11] = 1
+	NVAR eg = root:Macro_VP:Eg_REELS
+	Display/N=VPT_REELSGraph reelsY vs reels_Eloss
+	Cursor/P A, reelsY, 0
+	Cursor/P B, reelsY, 2
+	Cursor/P C, reelsY, 3
+	Cursor/P D, reelsY, 5
+	fit_UPS_base("ignored", "coef_edge", 1)
+	fit_UPS_base("ignored", "coef_BG", 2)
+	calc_VBM_or_Ecutoff_or_EA(4)
+	VPT_Assert(abs(eg - 10.5) < 1e-8, "E_loss axis gives Eg without conversion")
+	DoWindow/K VPT_REELSGraph
+	Display/N=VPT_REELSGraph reelsY vs reels_KE
+	Cursor/P A, reelsY, 0
+	Cursor/P B, reelsY, 2
+	Cursor/P C, reelsY, 3
+	Cursor/P D, reelsY, 5
+	fit_UPS_base("ignored", "coef_edge", 1)
+	fit_UPS_base("ignored", "coef_BG", 2)
+	calc_VBM_or_Ecutoff_or_EA(4)
+	VPT_Assert(abs(eg - 989.5) < 1e-8, "kinetic-energy axis is converted to E_loss")
+	DoWindow/K VPT_REELSGraph
 End
