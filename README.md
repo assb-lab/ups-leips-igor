@@ -99,6 +99,19 @@ IP(V_bias) = hν − (E_cut-off − E_VBM)
 
 値は `root:Macro_VP:UPS_bias` の表に保存します。列は `Bias_V`（V）、`EVBM_bias`、`Ecut_bias`（いずれも補正前の結合エネルギー）、`IP_bias`、`EVBM_source`、`Ecut_source`（元 wave）、`Graph_name`（紐付けたグラフ）です。IP は表の値から計算し直すため、特定のバイアスを外挿から外す場合は `Ecut_bias` か `EVBM_bias` を NaN にします。`Clear all values…` はサブタブを残したまま値を消去します。値を変更すると、IP (0 V) を計算し直します。
 
+### ウィンドウの配置
+
+グラフは幅 322 pt・高さ 258 pt の4列の格子に並びます。読み込んだスペクトルは、読み込んだ順に左上から並べます。新しい実験で VB、IP −5 V・−7 V・−10 V、LEET、LEET(der)、LEIPS の順に読み込むと、1行目と2行目の1〜3列目に入ります。後から作るグラフは次の位置に置きます。
+
+| 位置 | グラフ |
+| --- | --- |
+| 2行目・4列目 | LEIPS vs E_vac（タブ③の Convert） |
+| 3行目・1列目 | LEET・LEET(der)・LEIPS の重ね描き |
+| 3行目・2〜4列目 | E_cut-off・E_VBM・IP のバイアス依存グラフ |
+| 4行目・1列目 | UPS–LEIPS グラフ |
+
+解析パネルは4列目の右隣に開きます。ほかのスペクトル（REELS など）を追加で読み込むと、読み込んだ順の次の位置に置くため、後から作るグラフと重なる場合があります。
+
 ### グラフの紐付けとライブフィット
 
 - **紐付け**：タブ①（VB graph）、タブ③の右列（Graph）、REELS（REELS graph）、タブ②の各バイアス（Spectrum graph）に、解析するグラフを選ぶ欄があります。

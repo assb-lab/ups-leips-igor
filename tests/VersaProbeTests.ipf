@@ -187,6 +187,8 @@ Function VPT_Run()
 End
 
 Function VPT_GlobalBody()
+
+	VPT_GraphGrid()
 	// The offset initializer accepts explicit values and preserves saved global names.
 	initCopyOffset_VP(2.5, 3)
 	NVAR savedOffset    = root:Macro_VP:oftCP
@@ -238,6 +240,8 @@ Function VPT_PanelSettings()
 	DoWindow/C VPT_AnalysisPanel
 	ControlInfo/W=VPT_AnalysisPanel t2_bandpass
 	VPT_Assert(V_value == 3, "reopened panel displays the preserved bandpass filter")
+	GetWindow VPT_AnalysisPanel, wsize
+	VPT_Assert(V_left == (4 * 322) && V_top == 53, "panel opens right of the 4-column graph grid")
 	NVAR bandpass = root:Macro_VP:type_bandpass_filter
 	VPT_Assert(bandpass == 3, "opening panel preserves the computation's bandpass filter")
 	ControlInfo/W=VPT_AnalysisPanel t0_calc
@@ -555,6 +559,7 @@ Function VPT_FillAndDraw()
 	VPT_Assert(V_top == cutTop && cutLeft < vbmLeft, "E_VBM graph right of E_cut-off graph")
 	GetWindow VP_IP_vs_bias, wsize
 	VPT_Assert(V_top == cutTop && vbmLeft < V_left, "IP graph right of E_VBM graph")
+	VPT_Assert(cutLeft == 322 && cutTop == (53 + 2 * 258), "bias graphs fill row 3 from column 2")
 	VP_ExtrapolateBiasIP(1)
 	VPT_Assert(ItemsInList(TraceNameList("VP_IP_vs_bias", ";", 1)) == 2 && ItemsInList(TraceNameList("VP_Ecut_vs_bias", ";", 1)) == 2, "redrawing does not duplicate traces")
 	WAVE fitVBM = root:Macro_VP:UPS_bias:fit_EVBM_bias
@@ -707,6 +712,8 @@ Function VPT_UPSLEIPSGraph()
 	draw_UPSLEIPS_graph()
 	string graph = VP_CurrentUPSLEIPSGraph()
 	VPT_Assert(strlen(graph) > 0 && WinType(graph) == 1, "UPS-LEIPS graph created and targeted")
+	GetWindow $graph, wsize
+	VPT_Assert(V_left == 0 && V_top == (53 + 3 * 258), "UPS-LEIPS graph in row 4, column 1")
 	WAVE moved = ulLX_UPSLEIPS
 	VPT_Assert(abs(moved[0] - (-10 + 1 - 6)) < 1e-9, "LEIPS shifted by EF - EVBM - IP")
 	DoUpdate/W=$graph
@@ -906,4 +913,23 @@ Function VPT_LiveFitOtherTabs()
 	variable/G root:Macro_VP:VP_EA_valid   = 0
 	variable/G root:Macro_VP:VP_panel_tab  = 1
 	DoWindow/F VPT_LiveGraph
+End
+
+// Loaded spectra fill four columns: VB, IP -5/-7/-10 V in row 1, LEET... in row 2.
+Function VPT_GraphGrid()
+
+	NewDataFolder/O root:Macro_VP
+	variable/G root:Macro_VP:plotn = 0
+	STRUCT Rect position
+	calc_graph_position(position)
+	VPT_Assert(position.left == 0 && position.top == 53, "first spectrum in row 1, column 1")
+	calc_graph_position(position)
+	calc_graph_position(position)
+	calc_graph_position(position)
+	VPT_Assert(position.left == (3 * 322) && position.top == 53, "fourth spectrum in row 1, column 4")
+	calc_graph_position(position)
+	VPT_Assert(position.left == 0 && position.top == (53 + 258), "fifth spectrum starts row 2")
+	VP_GraphSlot(3, 1, position)
+	VPT_Assert(position.left == 966 && position.right == (966 + 321) && position.bottom == (position.top + 229), "slot rectangle")
+	KillVariables/Z root:Macro_VP:plotn
 End

@@ -904,7 +904,7 @@ End
 // Flow arrows are redrawn per tab by VP_DrawTabGuides.
 Window UPS_analysis() : Panel
 	PauseUpdate; Silent 1 // building window...
-	NewPanel/W=(831, 349, 1291, 995) as "UPS_analysis"
+	NewPanel/W=(1288, 53, 1748, 699) as "UPS_analysis" // right of the 4-column graph grid
 	ModifyPanel fixedSize=1
 	TabControl vp_tabs, pos={6.00, 6.00}, size={448.00, 572.00}, proc=VP_TabProc, fSize=12
 	TabControl vp_tabs, tabLabel(0)="① VB (0 V)", tabLabel(1)="② IP(bias)", tabLabel(2)="③ LEIPS"
@@ -1200,7 +1200,9 @@ Function Load_LEET_LEET_der_LEIPS()
 	WAVE/Z Y_wave_LEIPS
 	get_last_wave_ref_for_VP(Y_wave_LEIPS, X_wave_LEIPS)
 
-	Display/W=(36, 311, 730, 769)
+	STRUCT Rect slot
+	VP_GraphSlot(0, 2, slot)
+	Display/W=(slot.left, slot.top, slot.right, slot.bottom)
 	appendtograph Y_wave_LEET vs X_wave_LEET
 	appendtograph Y_wave_LEET_der vs X_wave_LEET_der
 	appendtograph/R Y_wave_LEIPS vs X_wave_LEIPS
@@ -1425,7 +1427,7 @@ Function convert_Vbias_to_Evac_and_draw_graph(variable order_of_waves)
 	wave_of_X_axis_vsEvac += Evac_LEET_der
 
 	STRUCT Rect graph_pos
-	calc_graph_position(graph_pos)
+	VP_GraphSlot(3, 1, graph_pos)
 
 	Display/W=(graph_pos.left, graph_pos.top, graph_pos.right, graph_pos.bottom) wave_Y_axis vs wave_of_X_axis_vsEvac
 	graph_style_LEET_VP()
@@ -1507,7 +1509,9 @@ Function draw_UPSLEIPS_graph()
 	wave_X_UPSLEIPS += value_of_shift
 
 	string graph = UniqueName("UPSLEIPS", 6, 0)
-	Display/N=$graph/W=(36, 798, 602, 1256)
+	STRUCT Rect slot
+	VP_GraphSlot(0, 3, slot)
+	Display/N=$graph/W=(slot.left, slot.top, slot.left + 566, slot.top + 458)
 	appendtograph wave_Y_VB vs wave_X_VB
 	appendtograph/R wave_Y_LEIPS vs wave_X_UPSLEIPS
 	string traces     = TraceNameList(graph, ";", 1)
@@ -2288,18 +2292,26 @@ Function change_Ek_to_Eloss_REELS()
 	put_cursor_for_REELS_fitting()
 End
 
+// Loaded spectra fill a 4-column grid in loading order. In a new experiment the usual
+// order VB, IP -5/-7/-10 V, LEET, LEET(der), LEIPS fills row 1 and row 2 up to column 3;
+// derived graphs use fixed slots: LEIPS vs E_vac (col 4, row 2), LEET/LEET(der)/LEIPS
+// (col 1, row 3), E_cut-off, E_VBM, IP vs bias (cols 2-4, row 3), UPS-LEIPS (col 1, row 4).
+Constant VP_GRAPH_COLUMNS = 4
+
 Function calc_graph_position(STRUCT Rect &graph_pos)
 
-	NVAR     count_of_plot = root:Macro_VP:plotn
-	variable yp            = floor((count_of_plot) / 6) + 1
+	NVAR count_of_plot = root:Macro_VP:plotn
+	VP_GraphSlot(mod(count_of_plot, VP_GRAPH_COLUMNS), floor(count_of_plot / VP_GRAPH_COLUMNS), graph_pos)
+	count_of_plot += 1
+End
 
-	variable xp = mod(count_of_plot, 6) + 1
+// Window rectangle (points) of grid column col and row row, both from 0.
+Function VP_GraphSlot(variable col, variable row, STRUCT Rect &graph_pos)
 
-	graph_pos.left   = 322 * (xp - 1)
-	graph_pos.top    = 53 + 258 * (yp - 1)
-	graph_pos.right  = 321 + 322 * (xp - 1)
-	graph_pos.bottom = 282 + 258 * (yp - 1)
-	count_of_plot   += 1
+	graph_pos.left   = 322 * col
+	graph_pos.top    = 53 + 258 * row
+	graph_pos.right  = graph_pos.left + 321
+	graph_pos.bottom = graph_pos.top + 229
 End
 
 Function get_filepath_from_S_filename_VP(string name_S_filename, string &output_path)
@@ -3316,17 +3328,10 @@ Function VP_DrawBiasGraph(string graph, WAVE values, WAVE result, variable kind)
 	WAVE fit = folder:$fitName
 	SetScale/I x, xmin, xmax, "V", fit
 	DoWindow/K $graph
-	switch(kind)
-		case 1:
-			Display/N=$graph/W=(300, 436, 607, 663) values vs biasW as "E_cut-off vs bias"
-			break
-		case 2:
-			Display/N=$graph/W=(612, 436, 919, 663) values vs biasW as "E_VBM vs bias"
-			break
-		default:
-			Display/N=$graph/W=(924, 436, 1231, 663) values vs biasW as "IP vs bias"
-			break
-	endswitch
+	STRUCT Rect slot
+	VP_GraphSlot(kind, 2, slot)
+	string titles = "E_cut-off vs bias;E_VBM vs bias;IP vs bias"
+	Display/N=$graph/W=(slot.left, slot.top, slot.right, slot.bottom) values vs biasW as StringFromList(kind - 1, titles)
 	AppendToGraph fit
 	ModifyGraph margin(left)=48, margin(bottom)=42, expand=-1, gfSize=13, width=226.772
 	ModifyGraph height=170.079
