@@ -865,7 +865,7 @@ Window UPS_analysis() : Panel
 	Button t2_load, pos={16.00, 36.00}, size={420.00, 30.00}, proc=ButtonProc_LEIPS_load, title="Load LEET, LEET(der), LEIPS  (+Shift: LEIPS only)", fSize=14
 	TitleBox t2_leethead, pos={16.00, 74.00}, frame=0, fSize=14, title="\\f01① LEET: vacuum level"
 	TitleBox t2_leipshead, pos={236.00, 74.00}, frame=0, fSize=14, title="\\f01② LEIPS: EA"
-	PopupMenu t2_bandpass, pos={16.00, 164.00}, size={200.00, 23.00}, proc=PopMenuProc_bandpass_VP, title="Bandpass:", fSize=13
+	PopupMenu t2_bandpass, pos={16.00, 164.00}, size={200.00, 23.00}, proc=PopMenuProc_bandpass_VP, title="Bandpass:", fSize=14
 	PopupMenu t2_bandpass, mode=(NumVarOrDefault("root:Macro_VP:type_bandpass_filter", 1)), value=#"\"1_4.77 eV;2_4.43 eV;3_4.35 eV;4_3.65 eV;5_4.88 eV;6_5.79 eV;7_3.70 eV\""
 	TitleBox t2_peaknote, pos={16.00, 98.00}, frame=0, fSize=11, title="Cursors (A, B) around the peak"
 	Button t2_fit, pos={16.00, 116.00}, size={200.00, 30.00}, proc=ButtonProc_fitting_EpeakofLEETder_VP, title="Fit \\f02E\\f00\\Bpeak\\M of LEET(der)", fSize=14
@@ -894,38 +894,39 @@ Window UPS_analysis() : Panel
 	SetVariable t3_ip, limits={-Inf, Inf, 0.01}, value=root:Macro_VP:IP_UPSLEIPS
 	SetVariable t3_ea, pos={16.00, 140.00}, size={250.00, 22.00}, proc=VP_UPSLEIPSParamProc, title="EA (eV):", fSize=14
 	SetVariable t3_ea, limits={-Inf, Inf, 0.01}, value=root:Macro_VP:EA_UPSLEIPS
-	TitleBox t3_note, pos={276.00, 90.00}, frame=0, fSize=12, title="① Click the VB graph\r② Click the LEIPS vs.\r    \\f02E\\f00\\Bvac.\\M graph\r③ Create"
-	Button t3_create, pos={16.00, 172.00}, size={420.00, 30.00}, proc=ButtonProc_create_UPSLEIPS_VP, title="Create UPS-LEIPS graph", fSize=15
-	TitleBox t3_head, pos={16.00, 216.00}, frame=0, fSize=14, title="\\f01Adjust the UPS–LEIPS graph"
-	TitleBox t3_target, pos={16.00, 238.00}, size={290.00, 18.00}, frame=0, fSize=12, fixedSize=1, variable=root:Macro_VP:UPSLEIPS_status
-	Button t3_usetop, pos={316.00, 234.00}, size={120.00, 22.00}, proc=ButtonProc_target_UPSLEIPS_VP, title="Use top graph", fSize=12
-	SetVariable t3_upsoff, pos={16.00, 266.00}, size={200.00, 20.00}, proc=VP_UPSLEIPSViewProc, title="UPS Y offset:", fSize=12
+	TitleBox t3_step1, pos={16.00, 172.00}, frame=0, fSize=16, title="① Click the VB graph"
+	TitleBox t3_step2, pos={16.00, 198.00}, frame=0, fSize=16, title="② Click the LEIPS vs. \\f02E\\f00\\Bvac.\\M graph"
+	Button t3_create, pos={16.00, 228.00}, size={260.00, 30.00}, proc=ButtonProc_create_UPSLEIPS_VP, title="③ Create UPS-LEIPS graph", fSize=15
+	TitleBox t3_head, pos={16.00, 270.00}, frame=0, fSize=14, title="\\f01Adjust the UPS–LEIPS graph"
+	TitleBox t3_target, pos={16.00, 292.00}, size={290.00, 18.00}, frame=0, fSize=12, fixedSize=1, variable=root:Macro_VP:UPSLEIPS_status
+	Button t3_usetop, pos={316.00, 288.00}, size={120.00, 22.00}, proc=ButtonProc_target_UPSLEIPS_VP, title="Use top graph", fSize=12
+	SetVariable t3_upsoff, pos={16.00, 320.00}, size={200.00, 20.00}, proc=VP_UPSLEIPSViewProc, title="UPS Y offset:", fSize=12
 	SetVariable t3_upsoff, limits={-Inf, Inf, 1}, value=root:Macro_VP:UL_UPS_yoff
-	Slider t3_upsoff_sl, pos={226.00, 268.00}, size={210.00, 16.00}, proc=VP_UPSLEIPSSliderProc, vert=0, side=0, ticks=0
+	Slider t3_upsoff_sl, pos={226.00, 322.00}, size={210.00, 16.00}, proc=VP_UPSLEIPSSliderProc, vert=0, side=0, ticks=0
 	Slider t3_upsoff_sl, limits={-1, 1, 0}, variable=root:Macro_VP:UL_UPS_yoff
-	SetVariable t3_upsmul, pos={16.00, 292.00}, size={200.00, 20.00}, proc=VP_UPSLEIPSViewProc, title="UPS Y ×:", fSize=12
+	SetVariable t3_upsmul, pos={16.00, 346.00}, size={200.00, 20.00}, proc=VP_UPSLEIPSViewProc, title="UPS Y ×:", fSize=12
 	SetVariable t3_upsmul, limits={0, Inf, 0.05}, value=root:Macro_VP:UL_UPS_ymul
-	Slider t3_upsmul_sl, pos={226.00, 294.00}, size={210.00, 16.00}, proc=VP_UPSLEIPSSliderProc, vert=0, side=0, ticks=0
+	Slider t3_upsmul_sl, pos={226.00, 348.00}, size={210.00, 16.00}, proc=VP_UPSLEIPSSliderProc, vert=0, side=0, ticks=0
 	Slider t3_upsmul_sl, limits={0.05, 5, 0}, variable=root:Macro_VP:UL_UPS_ymul
-	SetVariable t3_leipsoff, pos={16.00, 324.00}, size={200.00, 20.00}, proc=VP_UPSLEIPSViewProc, title="LEIPS Y offset:", fSize=12
+	SetVariable t3_leipsoff, pos={16.00, 378.00}, size={200.00, 20.00}, proc=VP_UPSLEIPSViewProc, title="LEIPS Y offset:", fSize=12
 	SetVariable t3_leipsoff, limits={-Inf, Inf, 1}, value=root:Macro_VP:UL_LEIPS_yoff
-	Slider t3_leipsoff_sl, pos={226.00, 326.00}, size={210.00, 16.00}, proc=VP_UPSLEIPSSliderProc, vert=0, side=0, ticks=0
+	Slider t3_leipsoff_sl, pos={226.00, 380.00}, size={210.00, 16.00}, proc=VP_UPSLEIPSSliderProc, vert=0, side=0, ticks=0
 	Slider t3_leipsoff_sl, limits={-1, 1, 0}, variable=root:Macro_VP:UL_LEIPS_yoff
-	SetVariable t3_leipsmul, pos={16.00, 350.00}, size={200.00, 20.00}, proc=VP_UPSLEIPSViewProc, title="LEIPS Y ×:", fSize=12
+	SetVariable t3_leipsmul, pos={16.00, 404.00}, size={200.00, 20.00}, proc=VP_UPSLEIPSViewProc, title="LEIPS Y ×:", fSize=12
 	SetVariable t3_leipsmul, limits={0, Inf, 0.05}, value=root:Macro_VP:UL_LEIPS_ymul
-	Slider t3_leipsmul_sl, pos={226.00, 352.00}, size={210.00, 16.00}, proc=VP_UPSLEIPSSliderProc, vert=0, side=0, ticks=0
+	Slider t3_leipsmul_sl, pos={226.00, 406.00}, size={210.00, 16.00}, proc=VP_UPSLEIPSSliderProc, vert=0, side=0, ticks=0
 	Slider t3_leipsmul_sl, limits={0.05, 5, 0}, variable=root:Macro_VP:UL_LEIPS_ymul
-	SetVariable t3_xleft, pos={16.00, 382.00}, size={200.00, 20.00}, proc=VP_UPSLEIPSViewProc, title="X left end (eV):", fSize=12
+	SetVariable t3_xleft, pos={16.00, 436.00}, size={200.00, 20.00}, proc=VP_UPSLEIPSViewProc, title="X left end (eV):", fSize=12
 	SetVariable t3_xleft, limits={-Inf, Inf, 0.5}, value=root:Macro_VP:UL_xleft
-	Slider t3_xleft_sl, pos={226.00, 384.00}, size={210.00, 16.00}, proc=VP_UPSLEIPSSliderProc, vert=0, side=0, ticks=0
+	Slider t3_xleft_sl, pos={226.00, 438.00}, size={210.00, 16.00}, proc=VP_UPSLEIPSSliderProc, vert=0, side=0, ticks=0
 	Slider t3_xleft_sl, limits={-20, 20, 0}, variable=root:Macro_VP:UL_xleft
-	SetVariable t3_xright, pos={16.00, 408.00}, size={200.00, 20.00}, proc=VP_UPSLEIPSViewProc, title="X right end (eV):", fSize=12
+	SetVariable t3_xright, pos={16.00, 462.00}, size={200.00, 20.00}, proc=VP_UPSLEIPSViewProc, title="X right end (eV):", fSize=12
 	SetVariable t3_xright, limits={-Inf, Inf, 0.5}, value=root:Macro_VP:UL_xright
-	Slider t3_xright_sl, pos={226.00, 410.00}, size={210.00, 16.00}, proc=VP_UPSLEIPSSliderProc, vert=0, side=0, ticks=0
+	Slider t3_xright_sl, pos={226.00, 464.00}, size={210.00, 16.00}, proc=VP_UPSLEIPSSliderProc, vert=0, side=0, ticks=0
 	Slider t3_xright_sl, limits={-20, 20, 0}, variable=root:Macro_VP:UL_xright
-	Button t3_resety, pos={16.00, 440.00}, size={135.00, 24.00}, proc=ButtonProc_reset_UPSLEIPS_VP, title="Reset Y", fSize=13, userdata(which)="1"
-	Button t3_resetx, pos={159.00, 440.00}, size={135.00, 24.00}, proc=ButtonProc_reset_UPSLEIPS_VP, title="Reset X", fSize=13, userdata(which)="2"
-	Button t3_resetall, pos={301.00, 440.00}, size={135.00, 24.00}, proc=ButtonProc_reset_UPSLEIPS_VP, title="Reset all", fSize=13, userdata(which)="3"
+	Button t3_resety, pos={16.00, 494.00}, size={135.00, 24.00}, proc=ButtonProc_reset_UPSLEIPS_VP, title="Reset Y", fSize=13, userdata(which)="1"
+	Button t3_resetx, pos={159.00, 494.00}, size={135.00, 24.00}, proc=ButtonProc_reset_UPSLEIPS_VP, title="Reset X", fSize=13, userdata(which)="2"
+	Button t3_resetall, pos={301.00, 494.00}, size={135.00, 24.00}, proc=ButtonProc_reset_UPSLEIPS_VP, title="Reset all", fSize=13, userdata(which)="3"
 
 	// REELS: ① Load → ② E_loss axis → ③ Onset → ④ BG → ⑤ Band gap
 	Button t4_load, pos={16.00, 36.00}, size={200.00, 28.00}, proc=ButtonProc_3_VP, title="① Load (*.csv)", fSize=14
@@ -2226,12 +2227,18 @@ Function VP_ShowPanelTab(string win, variable tab)
 	if(tab < 0 || tab > 4 || numtype(tab))
 		tab = 0
 	endif
+	// Hide the other tabs first: hiding erases a control's area, which would
+	// otherwise clip the edges of overlapping controls shown earlier.
 	for(i = 0; i < 5; i += 1)
 		controls = ControlNameList(win, ";", "t" + num2str(i) + "_*")
-		if(ItemsInList(controls))
-			ModifyControlList controls, win=$win, disable=(i != tab)
+		if(i != tab && ItemsInList(controls))
+			ModifyControlList controls, win=$win, disable=1
 		endif
 	endfor
+	controls = ControlNameList(win, ";", "t" + num2str(tab) + "_*")
+	if(ItemsInList(controls))
+		ModifyControlList controls, win=$win, disable=0
+	endif
 	TabControl vp_tabs, win=$win, value=tab
 	variable/G root:Macro_VP:VP_panel_tab = tab
 	if(tab == 1)
@@ -2293,12 +2300,12 @@ Function VP_DrawTabGuides(string win, variable tab)
 			VP_DrawSplit(win, 225, 152, 158, 117, 333, 176)
 			VP_DrawLabel(win, 24, 175, "Cursor(E, F)", 0)
 			VP_DrawLabel(win, 426, 175, "Cursor(A, B)", 1)
-			VP_DrawArrow(win, 190, 208, 222)
-			VP_DrawArrow(win, 260, 208, 222)
+			VP_DrawArrow(win, 117, 208, 222)
+			VP_DrawArrow(win, 333, 208, 222)
 			VP_DrawLabel(win, 24, 221, "Cursor(G, H)", 0)
 			VP_DrawLabel(win, 426, 221, "Cursor(C, D)", 1)
-			VP_DrawArrow(win, 190, 254, 268)
-			VP_DrawArrow(win, 260, 254, 268)
+			VP_DrawArrow(win, 117, 254, 268)
+			VP_DrawArrow(win, 333, 254, 268)
 			VP_DrawJoin(win, 117, 333, 284, 338)
 			break
 		case 2:
@@ -2316,7 +2323,7 @@ Function VP_DrawTabGuides(string win, variable tab)
 			break
 		case 3:
 			SetDrawEnv/W=$win linefgc=(39321, 39321, 39321), dash=3
-			DrawLine/W=$win 16, 210, 436, 210
+			DrawLine/W=$win 16, 266, 436, 266
 			break
 		case 4:
 			VP_DrawArrow(win, 116, 66, 80)
@@ -2799,13 +2806,6 @@ Function VP_DrawBiasGraph(string graph, WAVE values, WAVE result, variable kind)
 	string text = ""
 	if(numtype(result[1]) == 0)
 		text = "y = " + num2str_for_VP(result[1], "%.3f") + "x " + SelectString(result[0] < 0, "+ ", "- ") + num2str_for_VP(abs(result[0]), "%.3f") + " eV"
-	endif
-	if(kind == 3 && numtype(result[0]) == 0)
-		text += SelectString(strlen(text) > 0, "", "\r") + "IP(0 V) = " + num2str_for_VP(result[0], "%.3f")
-		if(numtype(result[2]) == 0)
-			text += " ± " + num2str_for_VP(result[2], "%.3f")
-		endif
-		text += " eV"
 	endif
 	if(strlen(text))
 		TextBox/C/N=text_fit/F=0/A=MC/X=9.25/Y=-32.94 text
