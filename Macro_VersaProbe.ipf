@@ -736,7 +736,8 @@ Window UPS_analysis() : Panel
 	SetVariable t0_vbm, pos={16.00, 162.00}, size={290.00, 22.00}, title="\\f02E\\f00\\BVBM\\M (0 V) / eV:", fSize=14
 	SetVariable t0_vbm, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:VBM_UPS
 	Button t0_copy, pos={16.00, 196.00}, size={210.00, 26.00}, proc=ButtonProc_extract_VP, title="Copy values to clipboard", fSize=13
-	TitleBox t0_note, pos={16.00, 236.00}, frame=0, fSize=12, title="Measure without sample bias. This VBM is used for the IP\rof every biased cut-off spectrum in tab ②."
+	TitleBox t0_note, pos={16.00, 236.00}, frame=0, fSize=12, title="Measure without sample bias. This VBM is used for the IP"
+	TitleBox t0_note2, pos={16.00, 254.00}, frame=0, fSize=12, title="of every biased cut-off spectrum in tab ②."
 
 	// ② UPS with sample bias: cut-off, IP(V) and extrapolation to 0 V
 	TitleBox t1_title, pos={16.00, 36.00}, frame=0, fSize=14, title="\\f01Cut-off with sample bias (BE not bias-corrected)"
@@ -756,7 +757,8 @@ Window UPS_analysis() : Panel
 	SetVariable t1_ip0, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:IP0_UPS
 	SetVariable t1_ip0err, pos={236.00, 302.00}, size={210.00, 22.00}, title="± σ / eV:", fSize=14
 	SetVariable t1_ip0err, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:IP0_UPS_sigma
-	TitleBox t1_note, pos={16.00, 334.00}, frame=0, fSize=12, title="IP(V) = hν − [(E\\Bcut\\M − V\\Bbias\\M) − E\\BVBM\\M(0 V)],  hν = 21.22 eV\rA row with the same bias is replaced. Three or more biases are needed."
+	TitleBox t1_note, pos={16.00, 334.00}, frame=0, fSize=12, title="IP(V) = hν − [(E\\Bcut\\M − V\\Bbias\\M) − E\\BVBM\\M(0 V)],  hν = 21.22 eV"
+	TitleBox t1_note2, pos={16.00, 356.00}, frame=0, fSize=12, title="A row with the same bias is replaced. Three or more biases are needed."
 
 	// ③ LEET / LEIPS
 	Button t2_load, pos={16.00, 36.00}, size={430.00, 40.00}, proc=ButtonProc_LEIPS_load, title="Load LEET, LEET(der), LEIPS  (+Shift: LEIPS only)", fSize=14
