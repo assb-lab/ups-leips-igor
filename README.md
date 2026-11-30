@@ -69,7 +69,7 @@ UPS の IP は、元マクロと同じ光子エネルギー hν = 21.22 eV を�
 | ① VB (0 V) | 0 V の価電子帯スペクトルの読み込み（1回の操作で1ファイル）→ `Put cursors A–D` → `VBM edge` → `BG(VBM)` → `Calc VBM`。この VBM は UPS–LEIPS グラフ用に別に保存 |
 | ② IP(bias) | バイアス印加スペクトルの読み込み（キャンセルするまで続けて選択）、カーソル A–H、バイアスごとのサブタブ、IP の計算、0 V への外挿 |
 | ③ LEIPS | 左列：LEET の E_peak のフィット → バンドパスフィルター → E_peak・E_vac の値 → E_vac の線。右列：LEIPS の V_bias → E_vac 変換 → `CBM edge` → `BG(LEIPS)` → `Calculate EA` |
-| ④ UPS–LEIPS | 結果の転記と UPS–LEIPS グラフの作成 |
+| ④ UPS–LEIPS | 結果の自動反映、UPS–LEIPS グラフの作成、Y オフセット・倍率と X 範囲の調整 |
 | REELS | ① 読み込み → ② E_loss 軸のグラフ（Shift で運動エネルギー軸）→ `Put cursors A–D` → ③ オンセット → ④ 背景 → ⑤ バンドギャップ。フィット直線の名前は `_edge_fit_REELS`・`_BG_fit_REELS`。E_loss 軸（X wave 名が `_Eloss`）でフィットした場合はそのまま Eg、運動エネルギー軸では 1000 − x を Eg とする |
 
 ### バイアス印加 UPS から IP を 0 V へ外挿する
@@ -97,6 +97,19 @@ IP(V_bias) = hν − (E_cut-off − E_VBM)
 5. タブ④の `Fill from results` で、タブ①の 0 V の VBM、IP (0 V)、EA を UPS–LEIPS グラフの入力欄に転記します。転記時には現在の表から IP (0 V) を計算し直します。EA はタブ③で計算済みの場合だけ転記します。
 
 値は `root:Macro_VP:UPS_bias` の表に保存します。列は `Bias_V`（V）、`EVBM_bias`、`Ecut_bias`（いずれも補正前の結合エネルギー）、`IP_bias`、`EVBM_source`、`Ecut_source`（元 wave）です。IP は表の値から計算し直すため、特定のバイアスを外挿から外す場合は `Ecut_bias` か `EVBM_bias` を NaN にします。`Clear all values…` はサブタブを残したまま値を消去します。値を変更すると、外挿済みの IP (0 V) は NaN に戻ります。
+
+### UPS–LEIPS グラフ（タブ④）
+
+- **結果の自動反映**：`Update the fields automatically from results` がオンのとき（既定）、次の計算結果が入力欄に自動で入ります。`Fill from results now` を押す必要はありません。
+  - タブ①の `Calc VBM` → E_F − E_VBM
+  - タブ②でバイアスの値が変わる → IP (0 V)
+  - タブ③の `Calculate EA` → EA
+
+  手で入力した値を残したいときはオフにします。
+- **グラフの作成**：VB のグラフ、LEIPS vs E_vac のグラフの順にクリックしてから `Create UPS-LEIPS graph` を押します。作成時の軸の範囲は固定されます。
+- **リアクティブな更新**：作成後に E_F − E_VBM・IP・EA が変わると、LEIPS のエネルギー軸と、真空準位・VBM・CBM・IP・EA・Eg の線と矢印がその場で描き直されます。プロット範囲は変わりません。
+- **表示の調整**：UPS と LEIPS それぞれの Y オフセット・Y 倍率と、X 軸の左端・右端を、スライダーと数値入力で変えられます。スライダーの範囲は、作成時の軸の幅に合わせて決まります。`Reset Y`・`Reset X`・`Reset all` で作成時の状態に戻します。
+- **対象のグラフ**：操作の対象は、最後に作った UPS–LEIPS グラフです。別のグラフを対象にするときは、そのグラフを前面にして `Use top graph` を押します。オフセットと倍率はグラフごとに保存されます。
 
 旧パネルにあった `Initialize UPS analysis table.` と `Plot EVBM, Ecut-off, IP vs ...` はパネルから外しました。関数 `initialize_UPS_analysis_VP()`・`fit_UPS_analysis_VP()` と既存の解析表はそのまま残しているため、コマンドラインから呼び出せます。旧実験に保存されたパネルも、従来のボタン処理関数で動作します。
 

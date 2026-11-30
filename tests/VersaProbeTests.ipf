@@ -226,6 +226,7 @@ Function VPT_GlobalBody()
 	VPT_PanelSettings()
 	VPT_FitIntegration()
 	VPT_BiasWorkflow()
+	VPT_UPSLEIPSGraph()
 End
 
 // Recreate the actual panel through its supported macro entry in the disposable suite.
@@ -636,4 +637,97 @@ Function VPT_FitKeepsAxes()
 	string fitTrace = StringFromList(1, TraceNameList("VPT_AxisGraph", ";", 1))
 	VPT_Assert(cmpstr(StringByKey("YAXIS", TraceInfo("VPT_AxisGraph", fitTrace, 0)), "right") == 0, "fit line uses the right axis of its trace")
 	DoWindow/K VPT_AxisGraph
+End
+
+// Invented VB and LEIPS spectra: the UPS-LEIPS graph follows the fields without rescaling.
+Function VPT_UPSLEIPSGraph()
+
+	VP_InitAnalysis()
+	NVAR vbmUL = root:Macro_VP:EF_minus_EVBM_UPSLEIPS
+	NVAR ipUL  = root:Macro_VP:IP_UPSLEIPS
+	NVAR eaUL  = root:Macro_VP:EA_UPSLEIPS
+	vbmUL = 1
+	ipUL  = 6
+	eaUL  = 3
+	Make/O/D/N=50 ulVBX = 10 - 0.4 * p, ulVBY = p, ulLX = -10 + 0.4 * p, ulLY = 50 - p
+	Display/N=VPT_VBGraph ulVBY vs ulVBX
+	Display/N=VPT_LEIPSGraph ulLY vs ulLX
+	draw_UPSLEIPS_graph()
+	string graph = VP_CurrentUPSLEIPSGraph()
+	VPT_Assert(strlen(graph) > 0 && WinType(graph) == 1, "UPS-LEIPS graph created and targeted")
+	WAVE moved = ulLX_UPSLEIPS
+	VPT_Assert(abs(moved[0] - (-10 + 1 - 6)) < 1e-9, "LEIPS shifted by EF - EVBM - IP")
+	DoUpdate/W=$graph
+	Make/FREE/D/N=6 ranges
+	VPT_AxisRanges(graph, ranges)
+	ipUL = 7
+	VP_UpdateUPSLEIPSGraph()
+	VPT_Assert(abs(moved[0] - (-10 + 1 - 7)) < 1e-9, "a new IP moves the LEIPS trace")
+	DoUpdate/W=$graph
+	Make/FREE/D/N=6 after
+	VPT_AxisRanges(graph, after)
+	Make/FREE/D/N=6 difference = abs(after[p] - ranges[p])
+	VPT_Assert(sum(difference) == 0, "plot range unchanged when parameters change")
+	DrawAction/W=$graph/L=ProgFront commands
+	VPT_Assert(strsearch(S_recreation, "IP= 7.00 eV", 0) >= 0, "annotations follow the new IP")
+	NVAR uo = root:Macro_VP:UL_UPS_yoff
+	NVAR um = root:Macro_VP:UL_UPS_ymul
+	NVAR lo = root:Macro_VP:UL_LEIPS_yoff
+	NVAR lm = root:Macro_VP:UL_LEIPS_ymul
+	NVAR xl = root:Macro_VP:UL_xleft
+	NVAR xr = root:Macro_VP:UL_xright
+	uo = 5
+	um = 2
+	lo = -3
+	lm = 0.5
+	xl = 8
+	xr = -6
+	VP_ApplyUPSLEIPSView()
+	string upsInfo   = TraceInfo(graph, GetUserData(graph, "", "VP_upsTrace"), 0)
+	string leipsInfo = TraceInfo(graph, GetUserData(graph, "", "VP_leipsTrace"), 0)
+	VPT_Assert(strsearch(upsInfo, "offset(x)={0,5}", 0) >= 0 && strsearch(upsInfo, "muloffset(x)={0,2}", 0) >= 0, "UPS Y offset and multiplier applied")
+	VPT_Assert(strsearch(leipsInfo, "offset(x)={0,-3}", 0) >= 0 && strsearch(leipsInfo, "muloffset(x)={0,0.5}", 0) >= 0, "LEIPS Y offset and multiplier applied")
+	DoUpdate/W=$graph
+	GetAxis/W=$graph/Q bottom
+	VPT_Assert(V_min == 8 && V_max == -6, "X ends applied in screen order")
+	VP_ResetUPSLEIPSView(3)
+	DoUpdate/W=$graph
+	VPT_AxisRanges(graph, after)
+	difference = abs(after[p] - ranges[p])
+	VPT_Assert(uo == 0 && um == 1 && lo == 0 && lm == 1 && sum(difference) == 0, "reset restores offsets and the first range")
+	// Results reach the fields and the graph without Fill, unless switched off.
+	NVAR auto = root:Macro_VP:UL_autofill
+	NVAR vbm0 = root:Macro_VP:VBM_0V
+	auto = 1
+	vbm0 = 0.9
+	variable/G root:Macro_VP:VP_VBM0_valid = 1
+	VP_AutoFillUPSLEIPS()
+	VPT_Assert(vbmUL == 0.9 && abs(moved[0] - (-10 + 0.9 - 7)) < 1e-9, "0 V VBM fills the field and moves LEIPS")
+	VP_ClearBiasValues()
+	VPT_SetSyntheticBias(-10, "ul10")
+	VPT_Assert(abs(ipUL - 5.52) < 1e-9, "a new bias IP refreshes IP(0 V) and the field")
+	auto = 0
+	vbm0 = 0.7
+	VP_AutoFillUPSLEIPS()
+	VPT_Assert(vbmUL == 0.9, "automatic update can be switched off")
+	auto = 1
+	variable/G root:Macro_VP:VP_VBM0_valid = 0
+	VP_ClearBiasValues()
+	DoWindow/K $graph
+	DoWindow/K VPT_LEIPSGraph
+	DoWindow/K VPT_VBGraph
+	VPT_Assert(strlen(VP_CurrentUPSLEIPSGraph()) == 0 && VP_UpdateUPSLEIPSGraph() == 0, "a closed graph is ignored")
+End
+
+Function VPT_AxisRanges(string graph, WAVE ranges)
+
+	GetAxis/W=$graph/Q bottom
+	ranges[0] = V_min
+	ranges[1] = V_max
+	GetAxis/W=$graph/Q left
+	ranges[2] = V_min
+	ranges[3] = V_max
+	GetAxis/W=$graph/Q right
+	ranges[4] = V_min
+	ranges[5] = V_max
 End
