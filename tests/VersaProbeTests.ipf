@@ -633,6 +633,16 @@ Function VPT_REELSAxis()
 	fit_UPS_base("ignored", "coef_BG", 5, label = "REELS")
 	VPT_Assert(ItemsInList(WaveList("reelsY_BG_fit_REELS*", ";", "")) == 1, "background refits reuse one curve")
 	VPT_Assert(ItemsInList(TraceNameList("VPT_REELSGraph", ";", 1)) == 3, "no extra background traces appended")
+	GetWindow VPT_REELSGraph, hook(VP_snap)
+	VPT_Assert(strsearch(S_value, "VP_CursorSnapHook", 0) >= 0, "graphs with fit lines keep cursors on the spectrum")
+	// Without the hook a cursor can sit on the fit line; snapping puts it back.
+	SetWindow VPT_REELSGraph, hook(VP_snap)=$""
+	Cursor/P C, reelsY_edge_fit_REELS, 1
+	VPT_Assert(VP_SnapCursorToSpectrum("VPT_REELSGraph", "C") == 1, "cursor on a fit line is moved")
+	VPT_Assert(cmpstr(StringByKey("TNAME", CsrInfo(C, "VPT_REELSGraph")), "reelsY") == 0, "cursor back on the measured spectrum")
+	WAVE edgeLine = reelsY_edge_fit_REELS
+	VPT_Assert(abs(reels_KE[pcsr(C, "VPT_REELSGraph")] - pnt2x(edgeLine, 1)) <= 0.5, "cursor kept at the nearest X")
+	VPT_Assert(VP_SnapCursorToSpectrum("VPT_REELSGraph", "C") == 0, "cursor already on the spectrum is left alone")
 	Cursor/P C, reelsY_edge_fit_REELS, 0
 	variable aborted = 0
 	try

@@ -589,7 +589,86 @@ Function fit_UPS_base(string name_savedata, string name_of_coef, variable typ, [
 	endif
 	SetAxis/W=$graph $xaxis, xStart, xEnd
 	SetAxis/W=$graph $yaxis, yStart, yEnd
+	SetWindow $graph, hook(VP_snap)=VP_CursorSnapHook
 	return 0
+End
+
+// ---- cursors stay on the measured spectrum ----
+// Dragging snaps a cursor to the nearest trace, which can be a fit line. Graphs with
+// fit lines carry this hook; a cursor that lands on a fit line (a wave whose note
+// names its VP_source) goes back to that source at the nearest X.
+Function VP_CursorSnapHook(STRUCT WMWinHookStruct &s)
+
+	if(s.eventCode == 7 && strlen(s.cursorName))
+		VP_SnapCursorToSpectrum(s.winName, s.cursorName)
+	endif
+	return 0
+End
+
+Function VP_SnapCursorToSpectrum(string graph, string cursorName)
+
+	string info = CsrInfo($cursorName, graph)
+	if(strlen(info) == 0)
+		return 0
+	endif
+	WAVE/Z onTrace = TraceNameToWaveRef(graph, StringByKey("TNAME", info))
+	if(!WaveExists(onTrace))
+		return 0
+	endif
+	string sourcePath = StringByKey("VP_source", note(onTrace), "=", ";")
+	WAVE/Z source     = $sourcePath
+	if(strlen(sourcePath) == 0 || !WaveExists(source) || WaveRefsEqual(source, onTrace))
+		return 0
+	endif
+	string sourceTrace = VP_TraceOfWave(graph, source)
+	if(strlen(sourceTrace) == 0)
+		return 0
+	endif
+	variable index = VP_NearestPoint(graph, sourceTrace, hcsr($cursorName, graph))
+	if(index < 0)
+		return 0
+	endif
+	Cursor/P/W=$graph $cursorName, $sourceTrace, index
+	return 1
+End
+
+// First trace of the graph that plots this wave, or "".
+Function/S VP_TraceOfWave(string graph, WAVE wv)
+
+	string traces = TraceNameList(graph, ";", 1)
+	string   trace
+	variable i
+	for(i = 0; i < ItemsInList(traces); i += 1)
+		trace = StringFromList(i, traces)
+		WAVE/Z candidate = TraceNameToWaveRef(graph, trace)
+		if(WaveExists(candidate) && WaveRefsEqual(candidate, wv))
+			return trace
+		endif
+	endfor
+	return ""
+End
+
+// Point of the trace nearest to x (its X wave, or its X scaling), or -1.
+Function VP_NearestPoint(string graph, string trace, variable x)
+
+	WAVE/Z ywave = TraceNameToWaveRef(graph, trace)
+	WAVE/Z xwave = XWaveRefFromTrace(graph, trace)
+	if(!WaveExists(ywave) || numpnts(ywave) == 0 || numtype(x))
+		return -1
+	endif
+	if(!WaveExists(xwave))
+		return VP_ClampPoint(round((x - DimOffset(ywave, 0)) / DimDelta(ywave, 0)), numpnts(ywave))
+	endif
+	variable best     = -1
+	variable distance = Inf
+	variable i
+	for(i = 0; i < min(numpnts(xwave), numpnts(ywave)); i += 1)
+		if(numtype(xwave[i]) == 0 && abs(xwave[i] - x) < distance)
+			distance = abs(xwave[i] - x)
+			best     = i
+		endif
+	endfor
+	return best
 End
 
 // X range of y = intercept + slope * x inside the visible box. Axis ends may be in
@@ -1222,6 +1301,7 @@ Function fitgauss_forEvac_VP()
 		AppendToGraph fit
 	endif
 	ModifyGraph rgb($fitname)=(65535, 0, 0), hideTrace($fitname)=0
+	SetWindow $(WinName(0, 1)), hook(VP_snap)=VP_CursorSnapHook
 	Calc_Evac_VP()
 End
 
