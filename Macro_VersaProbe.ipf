@@ -48,6 +48,30 @@ Function XPSload1_VP()
 	VP_LoadSpectrumCSV(-1)
 End
 
+// One file per click: same setup as XPSload_VP without its repeat loop.
+Function VP_LoadOnce()
+
+	NewDataFolder/O root:Macro_VP
+	NVAR/Z plotn = root:Macro_VP:plotn
+	if(!NVAR_Exists(plotn))
+		variable/G root:Macro_VP:plotn = 0
+	endif
+	SVAR/Z xl = root:Macro_VP:Xlist
+	if(!SVAR_Exists(xl))
+		string/G root:Macro_VP:Xlist = ""
+	endif
+	SVAR/Z yl = root:Macro_VP:Ylist
+	if(!SVAR_Exists(yl))
+		string/G root:Macro_VP:Ylist = ""
+	endif
+	XPSload1_VP()
+End
+
+Function ButtonProc_load_once_VP(string ctrlName) : ButtonControl
+
+	VP_LoadOnce()
+End
+
 // Shared staged CSV import; derivative=-1 uses XPS axes, 0/1 use LEET axes.
 Function VP_LoadSpectrumCSV(variable derivative)
 
@@ -494,7 +518,8 @@ Function CopyTracesWithOffset_VP()
 	offsetgraph_VP()
 End
 
-Function fit_UPS_base(string name_savedata, string name_of_coef, variable typ)
+// label overrides the curve-name suffix (e.g. "REELS"); coefficients keep their VBM/Ecut names.
+Function fit_UPS_base(string name_savedata, string name_of_coef, variable typ, [string label])
 
 	if(typ < 1 || typ > 5)
 		Abort "Unknown fit kind."
@@ -508,6 +533,9 @@ Function fit_UPS_base(string name_savedata, string name_of_coef, variable typ)
 	WAVE   Ywave  = CsrWaveRef($cursors)
 	WAVE/Z Xwave  = CsrXWaveRef($cursors)
 	DFREF  folder = GetWavesDataFolderDFR(Ywave)
+	if(cmpstr(StringByKey("VP_output", note(Ywave), "=", ";"), "fit_curve") == 0)
+		Abort "The cursors are on a fit line. Put them on the measured spectrum."
+	endif
 	Make/FREE/D/N=2 coefficients
 	if(typ == 5)
 		coefficients[0] = Ywave[p1]
@@ -527,49 +555,203 @@ Function fit_UPS_base(string name_savedata, string name_of_coef, variable typ)
 	// Name fit curves from the cursor source, never the first graph trace.
 	string suffix = SelectString(typ == 3 || typ == 4, "VBM", "Ecut")
 	string role   = SelectString(typ == 1 || typ == 3, "BG", "edge")
-	name_savedata = VP_FitCurveName(Ywave, "_" + role + "_fit_" + suffix, typ)
-	GetAxis/Q bottom
-	variable xmin = V_min
-	variable xmax = V_max
-	GetAxis/Q left
-	variable ymin      = V_min
-	variable ymax      = V_max
+	if(!ParamIsDefault(label) && strlen(label))
+		suffix = label
+	endif
+	// A flat (kind 5) and a sloped (kind 2) background replace each other in one curve.
+	variable curveKind = SelectNumber(typ == 5, typ, 2)
+	name_savedata = VP_FitCurveName(Ywave, "_" + role + "_fit_" + suffix, curveKind)
+	// Draw the line only inside the range on screen, on the axes of the fitted trace,
+	// then restore that range so autoscaled axes do not grow to the whole line.
+	string graph = WinName(0, 1)
+	string trace = StringByKey("TNAME", CsrInfo($cursors))
+	string xaxis = StringByKey("XAXIS", TraceInfo(graph, trace, 0))
+	string yaxis = StringByKey("YAXIS", TraceInfo(graph, trace, 0))
+	DoUpdate/W=$graph
+	GetAxis/W=$graph/Q $xaxis
+	variable xStart = V_min
+	variable xEnd   = V_max
+	GetAxis/W=$graph/Q $yaxis
+	variable yStart    = V_min
+	variable yEnd      = V_max
 	variable intercept = coefficients[0]
 	variable slope     = coefficients[1]
-	variable lo        = min(intercept + slope * xmin, intercept + slope * xmax)
-	variable hi        = max(intercept + slope * xmin, intercept + slope * xmax)
-	if(slope != 0 && (hi > ymax || lo < ymin))
-		xmin = max(xmin, min((ymin - intercept) / slope, (ymax - intercept) / slope))
-		xmax = min(xmax, max((ymin - intercept) / slope, (ymax - intercept) / slope))
-	endif
-	if(xmax <= xmin)
-		GetAxis/Q bottom
-		xmin = V_min; xmax = V_max
-	endif
+	Make/FREE/D/N=2 segment
+	VP_ClipLine(intercept, slope, xStart, xEnd, yStart, yEnd, segment)
 	Make/D/O/N=2 folder:$name_savedata
 	WAVE fit = folder:$name_savedata
-	SetScale/P x, xmin, xmax - xmin, "", fit
-	fit = intercept + slope * (xmin + p * (xmax - xmin))
-	Note/K fit, "VP_source=" + GetWavesDataFolder(Ywave, 2) + ";VP_kind=" + suffix + ";VP_output=fit_curve;VP_curve_kind=" + num2str(typ) + ";"
-	if(WhichListItem(name_savedata, TraceNameList("", ";", 1)) < 0)
-		AppendToGraph fit
-		ModifyGraph rgb($name_savedata)=(1, 16019, 65535)
+	SetScale/I x, segment[0], segment[1], "", fit
+	fit = intercept + slope * x
+	Note/K fit, "VP_source=" + GetWavesDataFolder(Ywave, 2) + ";VP_kind=" + suffix + ";VP_output=fit_curve;VP_curve_kind=" + num2str(curveKind) + ";"
+	if(WhichListItem(name_savedata, TraceNameList(graph, ";", 1)) < 0)
+		VP_AppendOnAxes(graph, fit, xaxis, yaxis)
+		ModifyGraph/W=$graph rgb($name_savedata)=(1, 16019, 65535)
+	endif
+	VP_SetAxisRange(graph, xaxis, xStart, xEnd)
+	VP_SetAxisRange(graph, yaxis, yStart, yEnd)
+	SetWindow $graph, hook(VP_snap)=VP_CursorSnapHook
+	return 0
+End
+
+// ---- cursors stay on the measured spectrum ----
+// Dragging snaps a cursor to the nearest trace, which can be a fit line. Graphs with
+// fit lines carry this hook; a cursor that lands on a fit line (a wave whose note
+// names its VP_source) goes back to that source at the nearest X.
+Function VP_CursorSnapHook(STRUCT WMWinHookStruct &s)
+
+	if(s.eventCode == 7 && strlen(s.cursorName))
+		VP_SnapCursorToSpectrum(s.winName, s.cursorName)
 	endif
 	return 0
 End
 
-Function ButtonProc_REELS_BG_VP(string ctrlName) : ButtonControl
+Function VP_SnapCursorToSpectrum(string graph, string cursorName)
 
-	variable keys = getkeystate(0)
+	string info = CsrInfo($cursorName, graph)
+	if(strlen(info) == 0)
+		return 0
+	endif
+	WAVE/Z onTrace = TraceNameToWaveRef(graph, StringByKey("TNAME", info))
+	if(!WaveExists(onTrace))
+		return 0
+	endif
+	string sourcePath = StringByKey("VP_source", note(onTrace), "=", ";")
+	WAVE/Z source     = $sourcePath
+	if(strlen(sourcePath) == 0 || !WaveExists(source) || WaveRefsEqual(source, onTrace))
+		return 0
+	endif
+	string sourceTrace = VP_TraceOfWave(graph, source)
+	if(strlen(sourceTrace) == 0)
+		return 0
+	endif
+	variable index = VP_NearestPoint(graph, sourceTrace, hcsr($cursorName, graph))
+	if(index < 0)
+		return 0
+	endif
+	Cursor/P/W=$graph $cursorName, $sourceTrace, index
+	return 1
+End
 
-	if(keys == 4)
-		fit_UPS_base(NameOfWave(WaveRefIndexed("", 0, 1)) + "_BG_fit_VBM", "coef_BG", 5)
+// First trace of the graph that plots this wave, or "".
+Function/S VP_TraceOfWave(string graph, WAVE wv)
+
+	string traces = TraceNameList(graph, ";", 1)
+	string   trace
+	variable i
+	for(i = 0; i < ItemsInList(traces); i += 1)
+		trace = StringFromList(i, traces)
+		WAVE/Z candidate = TraceNameToWaveRef(graph, trace)
+		if(WaveExists(candidate) && WaveRefsEqual(candidate, wv))
+			return trace
+		endif
+	endfor
+	return ""
+End
+
+// Point of the trace nearest to x (its X wave, or its X scaling), or -1.
+Function VP_NearestPoint(string graph, string trace, variable x)
+
+	WAVE/Z ywave = TraceNameToWaveRef(graph, trace)
+	WAVE/Z xwave = XWaveRefFromTrace(graph, trace)
+	if(!WaveExists(ywave) || numpnts(ywave) == 0 || numtype(x))
+		return -1
+	endif
+	if(!WaveExists(xwave))
+		return VP_ClampPoint(round((x - DimOffset(ywave, 0)) / DimDelta(ywave, 0)), numpnts(ywave))
+	endif
+	variable best     = -1
+	variable distance = Inf
+	variable i
+	for(i = 0; i < min(numpnts(xwave), numpnts(ywave)); i += 1)
+		if(numtype(xwave[i]) == 0 && abs(xwave[i] - x) < distance)
+			distance = abs(xwave[i] - x)
+			best     = i
+		endif
+	endfor
+	return best
+End
+
+// Sets the axis ends in screen order (left/bottom first, as GetAxis returns them).
+// SetAxis without /R clears the axis "reverse" setting, and a later Autoscale Axes
+// would then flip a binding-energy axis; /R keeps it for reversed ranges.
+Function VP_SetAxisRange(string graph, string axis, variable startValue, variable endValue)
+
+	if(startValue > endValue)
+		SetAxis/W=$graph/R $axis, startValue, endValue
 	else
-		fit_UPS_base(NameOfWave(WaveRefIndexed("", 0, 1)) + "_BG_fit_VBM", "coef_BG", 2)
+		SetAxis/W=$graph $axis, startValue, endValue
 	endif
 End
 
-Function calc_VBM_or_Ecutoff_or_EA(variable typ)
+// X range of y = intercept + slope * x inside the visible box. Axis ends may be in
+// either order (reversed axes). Returns 0 if the line crosses the box, -1 if not.
+Function VP_ClipLine(variable intercept, variable slope, variable xa, variable xb, variable ya, variable yb, WAVE segment)
+
+	variable xlo = min(xa, xb)
+	variable xhi = max(xa, xb)
+	variable ylo = min(ya, yb)
+	variable yhi = max(ya, yb)
+	variable x1, x2, lo, hi
+	Redimension/D/N=2 segment
+	segment[0] = xlo
+	segment[1] = xhi
+	if(slope == 0)
+		return (intercept >= ylo && intercept <= yhi) ? 0 : -1
+	endif
+	x1 = (ylo - intercept) / slope
+	x2 = (yhi - intercept) / slope
+	lo = max(xlo, min(x1, x2))
+	hi = min(xhi, max(x1, x2))
+	if(hi <= lo)
+		return -1
+	endif
+	segment[0] = lo
+	segment[1] = hi
+	return 0
+End
+
+// Appends a waveform to the same (possibly right/top/free) axes as an existing trace.
+Function VP_AppendOnAxes(string graph, WAVE wv, string xaxis, string yaxis)
+
+	variable right = cmpstr(StringByKey("AXTYPE", AxisInfo(graph, yaxis)), "right") == 0
+	variable top   = cmpstr(StringByKey("AXTYPE", AxisInfo(graph, xaxis)), "top") == 0
+	if(right && top)
+		AppendToGraph/W=$graph/R=$yaxis/T=$xaxis wv
+	elseif(right)
+		AppendToGraph/W=$graph/R=$yaxis/B=$xaxis wv
+	elseif(top)
+		AppendToGraph/W=$graph/L=$yaxis/T=$xaxis wv
+	else
+		AppendToGraph/W=$graph/L=$yaxis/B=$xaxis wv
+	endif
+End
+
+Function ButtonProc_REELS_BG_VP(string ctrlName) : ButtonControl
+
+	VP_FocusLinkedGraph(ctrlName)
+	VP_FitBackground("")
+End
+
+// Shift fits a flat background at cursor C; otherwise a line through cursors C and D.
+Function VP_FitBackground(string label)
+
+	variable kind = SelectNumber(GetKeyState(0) == 4, 2, 5)
+	fit_UPS_base("", "coef_BG", kind, label = label)
+End
+
+Function ButtonProc_REELS_edge_VP(string ctrlName) : ButtonControl
+
+	VP_FocusLinkedGraph(ctrlName)
+	fit_UPS_base("", "coef_edge", 1, label = "REELS")
+End
+
+Function ButtonProc_REELS_bg_label_VP(string ctrlName) : ButtonControl
+
+	VP_FocusLinkedGraph(ctrlName)
+	VP_FitBackground("REELS")
+End
+
+Function calc_VBM_or_Ecutoff_or_EA(variable typ, [variable quiet])
 
 	if(typ < 1 || typ > 4)
 		Abort "Unknown result kind."
@@ -601,7 +783,9 @@ Function calc_VBM_or_Ecutoff_or_EA(variable typ)
 
 	switch(typ) // numeric switch
 		case 1: // execute if case matches expression
-			print "EVBM= " + label_VBM
+			if(ParamIsDefault(quiet) || !quiet)
+				print "EVBM= " + label_VBM
+			endif
 			label_VBM = "\\f02E\\f00\\BVBM\\M = " + label_VBM
 			TextBox/C/N=label_VBM/F=0/A=RC/X=4.0/Y=40.00/B=1 label_VBM
 
@@ -611,7 +795,9 @@ Function calc_VBM_or_Ecutoff_or_EA(variable typ)
 			VP_RecordResult(source, 1)
 			break // exit from switch
 		case 2:
-			print "Ecutoff= " + label_VBM
+			if(ParamIsDefault(quiet) || !quiet)
+				print "Ecutoff= " + label_VBM
+			endif
 			label_VBM = "\\f02E\\f00\\Bcut-off\\M = " + label_VBM
 			TextBox/C/N=label_Ecutoff/F=0/A=RC/X=4.0/Y=29/B=1 label_VBM
 			variable/G data_folder:$(NameOfWave(source) + "_Ecutoff") = x
@@ -621,7 +807,9 @@ Function calc_VBM_or_Ecutoff_or_EA(variable typ)
 
 			break
 		case 3:
-			print "EA= " + label_VBM
+			if(ParamIsDefault(quiet) || !quiet)
+				print "EA= " + label_VBM
+			endif
 			label_VBM = "EA = " + label_VBM
 			TextBox/C/N=label_EA/F=0/A=LC/X=4.00/Y=28.00/B=1 label_VBM
 			variable/G data_folder:$(NameOfWave(source) + "_EA") = x
@@ -630,19 +818,22 @@ Function calc_VBM_or_Ecutoff_or_EA(variable typ)
 			EA_LEIPS = x
 			variable/G root:Macro_VP:VP_EA_valid  = 1
 			string/G   root:Macro_VP:VP_EA_source = GetWavesDataFolder(source, 2)
+			VP_AutoFillUPSLEIPS()
 
 			break
 		case 4: //REELS
 
-			if(keys == 4)
-
-			else
+			// Fits on the E_loss axis (X wave *_Eloss) already give Eg; a kinetic-energy
+			// axis is converted. Shift keeps the legacy "no conversion" override.
+			if(keys != 4 && !StringMatch(StringByKey("VP_xsource", note(coef_edge), "=", ";"), "*_Eloss"))
 				x = 1000 - x
 			endif
 
 			label_VBM = num2str(x) + " eV"
 
-			print "Eg= " + label_VBM
+			if(ParamIsDefault(quiet) || !quiet)
+				print "Eg= " + label_VBM
+			endif
 			label_VBM = "\\f02E\\f00\\Bg\\M = " + label_VBM
 			TextBox/C/N=label_REELS/F=0/A=LC/X=4.00/Y=28.00/B=1 label_VBM
 			variable/G data_folder:$(NameOfWave(source) + "_EA") = x
@@ -666,7 +857,7 @@ Function calc_IP_VP()
 	NVAR value_VBM     = root:Macro_VP:VBM_UPS
 	NVAR value_Ecutoff = root:Macro_VP:Ecutoff_UPS
 
-	variable IP       = 21.22 - (value_Ecutoff - value_VBM)
+	variable IP       = VP_UPS_hv - (value_Ecutoff - value_VBM)
 	string   label_IP = "IP = " + num2str(IP) + " eV"
 	print "IP= hν - (Ecutoff - EVBM) = 21.22 - (" + num2str(value_Ecutoff) + " - " + num2str(value_VBM) + ") = " + num2str(IP) + " eV"
 	TextBox/C/N=label_IP/F=0/A=RC/X=4.0/Y=18.5/B=1 label_IP
@@ -694,21 +885,25 @@ End
 
 Function ButtonProc_1_VP(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	fit_UPS_base(NameOfWave(WaveRefIndexed("", 0, 1)) + "_edge_fit_VBM", "coef_edge", 1)
 End
 
 Function ButtonProc_1_2_VP(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	fit_UPS_base(NameOfWave(WaveRefIndexed("", 0, 1)) + "_edge_fit_Ecut", "coef_edge", 3)
 End
 
 Function ButtonProc_2_VP(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	fit_UPS_base(NameOfWave(WaveRefIndexed("", 0, 1)) + "_BG_fit_VBM", "coef_BG", 2)
 End
 
 Function ButtonProc_2_2_VP(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	fit_UPS_base(NameOfWave(WaveRefIndexed("", 0, 1)) + "_BG_fit_Ecut", "coef_BG", 4)
 End
 
@@ -717,186 +912,153 @@ Function ButtonProc_Ecut_VP(string ctrlName) : ButtonControl
 	calc_VBM_or_Ecutoff_or_EA(2)
 End
 
+// Controls named t<N>_* belong to tab N; the others are always visible.
+// Flow arrows are redrawn per tab by VP_DrawTabGuides.
 Window UPS_analysis() : Panel
 	PauseUpdate; Silent 1 // building window...
-	NewPanel/W=(831, 349, 1499, 858) as "UPS_analysis"
+	NewPanel/W=(1288, 53, 1748, 699) as "UPS_analysis" // right of the 4-column graph grid
 	ModifyPanel fixedSize=1
-	SetDrawLayer UserBack
-	SetDrawEnv fsize=16
-	DrawText 15, 25, "\\f01Analyze UPS spectra "
-	DrawText 21, 126, "Cursor(A, B)"
-	DrawText 20, 189, "Cursor(C, D)"
-	SetDrawEnv dash=3
-	DrawLine 7, 388, 225, 388
-	SetDrawEnv dash=3
-	DrawLine 7, 78, 221, 78
-	DrawText 147, 126, "Cursor(E, F)"
-	DrawText 148, 189, "Cursor(G, H)"
-	SetDrawEnv linethick=2, arrow=1, arrowfat=0.8
-	DrawLine 99, 172, 99, 187
-	SetDrawEnv linethick=2, arrow=1, arrowfat=0.8
-	DrawLine 131, 172, 131, 187
-	SetDrawEnv linethick=2, arrow=1, arrowfat=0.8
-	DrawLine 131, 230, 131, 245
-	SetDrawEnv linethick=2, arrow=1, arrowfat=0.8
-	DrawLine 99, 230, 99, 245
-	SetDrawEnv linethick=2, arrow=1, arrowfat=0.8
-	DrawLine 117, 270, 117, 310
-	SetDrawEnv linethick=2
-	DrawLine 72, 269, 177, 269
-	SetDrawEnv fsize=16
-	DrawText 15, 101, "Fitting the edges and calc. IP"
-	DrawLine 226, 6, 226, 501
-	SetDrawEnv dash=3
-	DrawLine 233, 78, 447, 78
-	DrawText 242, 126, "Put Cursors(A, B) around the Peak."
-	SetDrawEnv fsize=16
-	DrawText 238, 25, "\\f01Analyze LEIPS spectra "
-	DrawLine -4.23751456626014, 0, -4.23751456626014, 1
-	SetDrawEnv textrot=-90
-	DrawText -4.23751456626014, 0.5, "Vacuum level"
-	DrawLine -7.88751456626014, 195.468301391602, -4.23751456626014, 195.468301391602
-	DrawLine -4.23751456626014, 0, -4.23751456626014, 1
-	SetDrawEnv textrot=-90
-	DrawText -4.23751456626014, 0.5, "Vacuum level"
-	DrawLine -7.88751456626014, 195.468301391602, -4.23751456626014, 195.468301391602
-	DrawLine -4.23751456626014, 0, -4.23751456626014, 1
-	SetDrawEnv textrot=-90
-	DrawText -4.23751456626014, 0.5, "Vacuum level"
-	DrawLine -7.88751456626014, 195.468301391602, -4.23751456626014, 195.468301391602
-	DrawLine -4.23751456626014, 0, -4.23751456626014, 1
-	SetDrawEnv textrot=-90
-	DrawText -4.23751456626014, 0.5, "Vacuum level"
-	DrawLine -7.88751456626014, 195.468301391602, -4.23751456626014, 195.468301391602
-	DrawLine -4.23751456626014, 0, -4.23751456626014, 1
-	SetDrawEnv textrot=-90
-	DrawText -4.23751456626014, 0.5, "Vacuum level"
-	DrawLine -7.88751456626014, 195.468301391602, -4.23751456626014, 195.468301391602
-	SetDrawEnv textrot=-90
-	DrawText -4.23751456626014, 0.5, "Vacuum level"
-	DrawLine -7.88751456626014, 195.468301391602, -4.23751456626014, 195.468301391602
-	DrawText 244, 382, "Cursor(A, B)"
-	DrawText 347, 382, "Cursor(C, D)"
-	DrawLine 445, 8, 445, 497
-	SetDrawEnv fsize=16
-	DrawText 451, 25, "\\f01Create UPS-LEIPS graph"
-	SetDrawEnv fsize=14
-	DrawText 455, 148, "① Click VB graph\r② Click LEIPS vs. Evac graph"
-	SetDrawEnv linethick=2
-	DrawLine 295, 403, 400, 403
-	SetDrawEnv linethick=2, arrow=1, arrowfat=0.8
-	DrawLine 340, 406, 340, 432
-	SetDrawEnv fsize=16
-	DrawText 458, 218, "\\f01UPS spectra analysis"
-	DrawLine 455, 196, 657, 196
-	DrawText 458, 277, "Input the parameters in the table."
-	DrawText 458, 337, "Sample name:"
-	DrawLine 455, 457, 657, 457
-	SetDrawEnv fsize=16
-	DrawText 458, 479, "Put cursors on active graph."
-	DrawLine 455, 362, 657, 362
-	SetDrawEnv fsize=16
-	DrawText 456, 385, "\\f01REELS analysis"
-	Button button0, pos={16.00, 130.00}, size={95.00, 40.00}, proc=ButtonProc_1_VP, title="VBM edge"
-	Button button0, fSize=15, fColor=(65535, 65535, 65535)
-	Button button1, pos={16.00, 190.00}, size={95.00, 40.00}, proc=ButtonProc_2_VP, title="BG(VBM)"
-	Button button1, fSize=15
-	Button button2, pos={16.00, 248.00}, size={95.00, 40.00}, proc=ButtonProc_VBM_VP, title="Calc VBM"
-	Button button2, fSize=16
-	Button button3, pos={16.00, 31.00}, size={200.00, 40.00}, proc=ButtonProc_3_VP, title="Load UPS spectra (*.csv)"
-	Button button3, fSize=16, fColor=(65535, 65535, 65535)
-	Button button4, pos={16.00, 393.00}, size={200.00, 40.00}, proc=ButtonProc_4_VP, title="Change style \\Z12(+S hide Y Axis)"
-	Button button4, fSize=15
-	Button button5, pos={123.00, 478.00}, size={95.00, 20.00}, proc=ButtonProc_5_VP, title="Y exp(1%)"
-	Button button5, fSize=13
-	Button button6, pos={17.00, 478.00}, size={95.00, 20.00}, proc=ButtonProc_6_VP, title="X exp(1%)"
-	Button button6, fSize=13
-	Button button7, pos={121.00, 130.00}, size={95.00, 40.00}, proc=ButtonProc_1_2_VP, title="Cut-off edge"
-	Button button7, fSize=15, fColor=(65535, 65535, 65535)
-	Button button8, pos={121.00, 190.00}, size={95.00, 40.00}, proc=ButtonProc_2_2_VP, title="BG(Cut-off)"
-	Button button8, fSize=15
-	Button button9, pos={122.00, 248.00}, size={95.00, 40.00}, proc=ButtonProc_Ecut_VP, title="Calc Cut-off"
-	Button button9, fSize=16
-	Button button03, pos={16.00, 318.00}, size={200.00, 40.00}, proc=ButtonProc_IP_VP, title="Calculate IP"
-	Button button03, fSize=16
-	Button button05, pos={16.00, 437.00}, size={200.00, 40.00}, proc=ButtonProc_extract_VP, title="Extract EVBM, Ecut-off, IP"
-	Button button05, fSize=15
-	Button button_LEIPS_load, pos={237.00, 31.00}, size={200.00, 40.00}, proc=ButtonProc_LEIPS_load, title="Load LEET,LEET(der),LEIPS\n(+Shift load only LEIPS)"
-	Button button_LEIPS_load, fSize=15, fColor=(65535, 65535, 65535)
-	Button button01_LEET_der_fitting, pos={240.00, 130.00}, size={197.00, 40.00}, proc=ButtonProc_fitting_EpeakofLEETder_VP, title="Fitting: \\f02E\\f00\\Bpeak\\M of LEET(der)"
-	Button button01_LEET_der_fitting, fSize=15, fColor=(65535, 65535, 65535)
-	PopupMenu popup_bandpass, pos={242.00, 81.00}, size={196.00, 23.00}, proc=PopMenuProc_bandpass_VP, title="Bandpass filter:"
-	PopupMenu popup_bandpass, fSize=14
-	PopupMenu popup_bandpass, mode=(NumVarOrDefault("root:Macro_VP:type_bandpass_filter", 1)), value=#"\"1_4.77 eV;2_4.43 eV;3_4.35 eV;4_3.65 eV;5_4.88 eV;6_5.79 eV;7_3.70 eV\""
-	SetVariable setvar_sample_name, pos={240.00, 208.00}, size={200.00, 27.00}, title="\\f02E\\f00\\B\\Z16vac. \\M\\Z16(V): "
-	SetVariable setvar_sample_name, fSize=16
-	SetVariable setvar_sample_name, limits={-Inf, Inf, 0}, value=root:Macro_VP:Evac_LEET_der
-	Button button01_LEET_der_fitting1, pos={240.00, 247.00}, size={197.00, 40.00}, proc=ButtonProc_draw_Evac_VP, title="Draw the line of \\f02E\\f00\\Bvac.\\M "
-	Button button01_LEET_der_fitting1, fSize=16, fColor=(65535, 65535, 65535)
-	SetVariable setvar_sample_name1, pos={240.00, 177.00}, size={200.00, 27.00}, title="\\f02E\\f00\\B\\Z16peak \\M\\Z16(V):"
-	SetVariable setvar_sample_name1, fSize=16
-	SetVariable setvar_sample_name1, limits={-Inf, Inf, 0}, value=root:Macro_VP:W_coef_Epeak_LEET_der[2]
-	Button button01_LEET_der_fitting2, pos={240.00, 327.00}, size={197.00, 40.00}, proc=ButtonProc_convert_Evac_VP, title="LEIPS: convert \\f02V\\B\\f00bias\\M → \\f02E\\B\\f00vac."
-	Button button01_LEET_der_fitting2, fSize=15, fColor=(65535, 65535, 65535)
-	SetVariable setvar_plot_num_VP, pos={241.00, 289.00}, size={180.00, 33.00}, title="Order of LEIPS wave\n on current Graph : "
-	SetVariable setvar_plot_num_VP, fSize=12, value=root:Macro_VP:No_of_LEIPS_wave
-	Button button01_LEET_der_fitting3, pos={240.00, 434.00}, size={197.00, 40.00}, proc=ButtonProc_calcEA_VP, title="Calculate EA"
-	Button button01_LEET_der_fitting3, fSize=16, fColor=(65535, 65535, 65535)
-	Button button01_forCBMedge, pos={238.00, 381.00}, size={90.00, 40.00}, proc=ButtonProc_1_VP, title="CBM edge"
-	Button button01_forCBMedge, fSize=15, fColor=(65535, 65535, 65535)
-	Button button02_forBGofLEIPS, pos={348.00, 382.00}, size={90.00, 40.00}, proc=ButtonProc_REELS_BG_VP, title="BG(LEIPS)"
-	Button button02_forBGofLEIPS, fSize=15
-	SetVariable setvar_sample_name2, pos={456.00, 32.00}, size={200.00, 26.00}, title="\\f02E\\f00\\B\\Z15F\\M−\\f02E\\f00\\B\\Z15VBM \\M\\Z15(eV):"
-	SetVariable setvar_sample_name2, fSize=15
-	SetVariable setvar_sample_name2, limits={-Inf, Inf, 0}, value=root:Macro_VP:EF_minus_EVBM_UPSLEIPS
-	SetVariable setvar_sample_name3, pos={456.00, 62.00}, size={200.00, 23.00}, title="IP (eV): "
-	SetVariable setvar_sample_name3, fSize=16
-	SetVariable setvar_sample_name3, limits={-Inf, Inf, 0}, value=root:Macro_VP:IP_UPSLEIPS
-	SetVariable setvar_sample_name4, pos={456.00, 90.00}, size={200.00, 23.00}, title="EA (eV):"
-	SetVariable setvar_sample_name4, fSize=16
-	SetVariable setvar_sample_name4, limits={-Inf, Inf, 0}, value=root:Macro_VP:EA_UPSLEIPS
-	SetVariable setvar_sample_name5, pos={18.00, 292.00}, size={85.00, 20.00}, title=" "
-	SetVariable setvar_sample_name5, fSize=14
-	SetVariable setvar_sample_name5, limits={-Inf, Inf, 0}, value=root:Macro_VP:VBM_UPS
-	SetVariable setvar_sample_name6, pos={133.00, 292.00}, size={85.00, 20.00}, title=" "
-	SetVariable setvar_sample_name6, fSize=14
-	SetVariable setvar_sample_name6, limits={-Inf, Inf, 0}, value=root:Macro_VP:Ecutoff_UPS
-	SetVariable setvar_sample_name7, pos={19.00, 360.00}, size={200.00, 23.00}, title=" IP (eV):"
-	SetVariable setvar_sample_name7, fSize=16
-	SetVariable setvar_sample_name7, limits={-Inf, Inf, 0}, value=root:Macro_VP:IP_UPS
-	SetVariable setvar_sample_name8, pos={239.00, 477.00}, size={200.00, 23.00}, title=" EA (eV):"
-	SetVariable setvar_sample_name8, fSize=16
-	SetVariable setvar_sample_name8, limits={-Inf, Inf, 0}, value=root:Macro_VP:EA_LEIPS
-	Button button01_LEET_der_fitting4, pos={456.00, 151.00}, size={197.00, 40.00}, proc=ButtonProc_create_UPSLEIPS_graph, title="Create UPS-LEIPS graph."
-	Button button01_LEET_der_fitting4, fSize=16, fColor=(65535, 65535, 65535)
-	Button button01_initialize_UPS_analysis, pos={456.00, 219.00}, size={197.00, 40.00}, proc=ButtonProc_initialize_UPS_analysis_VP, title="Initialize UPS analysis table."
-	Button button01_initialize_UPS_analysis, fSize=14, fColor=(65535, 65535, 65535)
-	Button button01_analyse_UPS_parameter, pos={456.00, 278.00}, size={197.00, 40.00}, proc=ButtonProc_analyze_UPS_spectra_VP, title="Plot E\\BVBM\\M, E\\Bcut-off\\M, IP vs E\\Bvac.\\M."
-	Button button01_analyse_UPS_parameter, fSize=14, fColor=(65535, 65535, 65535)
-	SetVariable setvar_sample_name_UPS_analysis_VP, pos={458.00, 339.00}, size={200.00, 17.00}, proc=SetVarProc_UPS_analysis_VP, title=" "
-	SetVariable setvar_sample_name_UPS_analysis_VP, fSize=11
-	SetVariable setvar_sample_name_UPS_analysis_VP, limits={-Inf, Inf, 0}, value=root:Macro_VP:UPS_analysis:sample_name
-	Button button_for_IP_cursor_VP, pos={503.00, 481.00}, size={50.00, 20.00}, proc=ButtonProc_for_IP_fitting_VP, title="IP"
-	Button button_for_IP_cursor_VP, fSize=13
-	Button button_for_VB_cursor_VP, pos={450.00, 481.00}, size={50.00, 20.00}, proc=ButtonProc_for_VB_fitting_VP, title="VB"
-	Button button_for_VB_cursor_VP, fSize=13
-	Button button_for_LEIPS_fitting_VP, pos={556.00, 481.00}, size={50.00, 20.00}, proc=ButtonProc_for_LEIPS_fitting, title="LEIPS"
-	Button button_for_LEIPS_fitting_VP, fSize=13
-	Button button_for_REELS_style_VP, pos={454.00, 407.00}, size={100.00, 20.00}, proc=ButtonProc_for_REELS_style, title=" \\JL② Graph style"
-	Button button_for_REELS_style_VP, fSize=13
-	Button button_for_REELS_fitting_VP1, pos={558.00, 430.00}, size={100.00, 20.00}, proc=ButtonProc_for_REELS_fitting, title="⑤ Band Gap "
-	Button button_for_REELS_fitting_VP1, fSize=13
-	Button button_for_REELS, pos={454.00, 386.00}, size={100.00, 20.00}, proc=ButtonProc_3_VP, title="① Load (*.csv)"
-	Button button_for_REELS, fSize=13
-	Button button_for_VBM_edge, pos={560.00, 384.00}, size={100.00, 20.00}, proc=ButtonProc_1_VP, title="③ Onset Edge"
-	Button button_for_VBM_edge, fSize=13
-	Button button_for_REELS_BG, pos={559.00, 407.00}, size={100.00, 20.00}, proc=ButtonProc_REELS_BG_VP, title="④ BG(+S Hol.)"
-	Button button_for_REELS_BG, fSize=13
-	SetVariable setvar_Eg_for_REELS, pos={454.00, 431.00}, size={100.00, 21.00}, title="\\f02E\\f00\\B\\Z12g\\M (eV):"
-	SetVariable setvar_Eg_for_REELS, fSize=12
-	SetVariable setvar_Eg_for_REELS, limits={-Inf, Inf, 0}, value=root:Macro_VP:Eg_REELS
-	Button button_for_REELS_cursor_VP1, pos={609.00, 481.00}, size={50.00, 20.00}, proc=ButtonProc_forREELS_cursor, title="REELS"
-	Button button_for_REELS_cursor_VP1, fSize=13
+	TabControl vp_tabs, pos={6.00, 6.00}, size={448.00, 572.00}, proc=VP_TabProc, fSize=12
+	TabControl vp_tabs, tabLabel(0)="① VB (0 V)", tabLabel(1)="② IP(bias)", tabLabel(2)="③ LEIPS"
+	TabControl vp_tabs, tabLabel(3)="④ UPS–LEIPS", tabLabel(4)="REELS", value=0
+
+	// ① UPS valence band measured at 0 V: Edge → BG → Calc
+	Button t0_load, pos={16.00, 36.00}, size={200.00, 30.00}, proc=ButtonProc_load_once_VP, title="Load UPS spectrum (*.csv)", fSize=14
+	PopupMenu t0_graph, pos={16.00, 84.00}, size={420.00, 20.00}, proc=VP_TabGraphPopProc, fSize=12, title="VB graph:"
+	PopupMenu t0_graph, mode=1, popvalue="(none)", value=#"VP_GraphMenuList()"
+	Button t0_cursor, pos={16.00, 112.00}, size={200.00, 26.00}, proc=ButtonProc_for_VB_fitting_VP, title="Put cursors A–D", fSize=14
+	Button t0_edge, pos={16.00, 160.00}, size={200.00, 32.00}, proc=ButtonProc_1_VP, title="VBM edge", fSize=15
+	Button t0_bg, pos={16.00, 214.00}, size={200.00, 32.00}, proc=ButtonProc_2_VP, title="BG(VBM)", fSize=15
+	Button t0_calc, pos={16.00, 268.00}, size={200.00, 32.00}, proc=ButtonProc_VBM0_VP, title="Calc VBM", fSize=16
+	SetVariable t0_vbm, pos={16.00, 310.00}, size={200.00, 22.00}, title="\\f02E\\f00\\BVBM\\M (0 V) / eV:", fSize=13
+	SetVariable t0_vbm, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:VBM_0V
+	Button t0_copy, pos={16.00, 342.00}, size={200.00, 26.00}, proc=ButtonProc_extract_VP, title="Copy values to clipboard", fSize=13
+	TitleBox t0_note, pos={236.00, 112.00}, size={200.00, 60.00}, frame=0, fSize=12, fixedSize=1, title="Measure without bias. This VBM\r(E\\BF\\M − E\\BVBM\\M) is used for the\rUPS–LEIPS graph (tab ④)."
+
+	// ② UPS with applied bias. One sub-tab per bias keeps its own VBM, cut-off and IP.
+	Button t1_load, pos={16.00, 34.00}, size={432.00, 28.00}, proc=ButtonProc_3_VP, title="Load UPS spectra (*.csv)", fSize=14
+	PopupMenu t1_graph, pos={22.00, 126.00}, size={406.00, 20.00}, proc=VP_BiasGraphPopProc, title="Spectrum graph:", fSize=12
+	PopupMenu t1_graph, mode=1, popvalue="(none)", value=#"VP_GraphMenuList()"
+	Button t1_cursor, pos={125.00, 156.00}, size={200.00, 24.00}, proc=ButtonProc_for_IP_fitting_VP, title="Put cursors A–H", fSize=14
+	SetVariable t1_newbias, pos={16.00, 70.00}, size={170.00, 22.00}, title="New bias / V:", fSize=13
+	SetVariable t1_newbias, limits={-Inf, Inf, 1}, value=root:Macro_VP:UPS_new_bias
+	Button t1_addbias, pos={192.00, 68.00}, size={110.00, 24.00}, proc=ButtonProc_add_bias_VP, title="Add bias tab", fSize=13
+	Button t1_rmbias, pos={308.00, 68.00}, size={140.00, 24.00}, proc=ButtonProc_remove_bias_VP, title="Remove this tab…", fSize=13
+	TabControl t1_biastabs, pos={12.00, 98.00}, size={436.00, 354.00}, proc=VP_BiasTabProc, fSize=12, appearance={os9}
+	TabControl t1_biastabs, tabLabel(0)="-5 V", value=0, userdata(count)="1"
+	Button t1_edge, pos={238.00, 206.00}, size={190.00, 28.00}, proc=ButtonProc_1_VP, title="VBM edge", fSize=15
+	Button t1_cutedge, pos={22.00, 206.00}, size={190.00, 28.00}, proc=ButtonProc_1_2_VP, title="Cut-off edge", fSize=15
+	Button t1_bg, pos={238.00, 252.00}, size={190.00, 28.00}, proc=ButtonProc_2_VP, title="BG(VBM)", fSize=15
+	Button t1_cutbg, pos={22.00, 252.00}, size={190.00, 28.00}, proc=ButtonProc_2_2_VP, title="BG(Cut-off)", fSize=15
+	Button t1_vbmcalc, pos={238.00, 298.00}, size={190.00, 28.00}, proc=ButtonProc_bias_VBM_VP, title="Calc VBM", fSize=15
+	Button t1_cutcalc, pos={22.00, 298.00}, size={190.00, 28.00}, proc=ButtonProc_bias_cutoff_VP, title="Calc Cut-off", fSize=15
+	SetVariable t1_vbm, pos={238.00, 332.00}, size={190.00, 20.00}, title="\\f02E\\f00\\BVBM\\M / eV:", fSize=13
+	SetVariable t1_vbm, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:UPS_sel_VBM
+	SetVariable t1_cut, pos={22.00, 332.00}, size={190.00, 20.00}, title="\\f02E\\f00\\Bcut-off\\M / eV:", fSize=13
+	SetVariable t1_cut, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:UPS_sel_Ecut
+	Button t1_calc, pos={125.00, 368.00}, size={200.00, 28.00}, proc=ButtonProc_bias_IP_VP, title="Calculate IP", fSize=16
+	SetVariable t1_ip, pos={125.00, 402.00}, size={200.00, 20.00}, title="IP / eV:", fSize=13
+	SetVariable t1_ip, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:UPS_sel_IP
+	TitleBox t1_status, pos={22.00, 428.00}, size={406.00, 18.00}, frame=0, fSize=11, fixedSize=1, variable=root:Macro_VP:UPS_sel_status
+	Button t1_table, pos={16.00, 460.00}, size={140.00, 26.00}, proc=ButtonProc_bias_table_VP, title="Show bias table", fSize=13
+	Button t1_copy, pos={162.00, 460.00}, size={140.00, 26.00}, proc=ButtonProc_extract_VP, title="Copy values", fSize=13
+	Button t1_clear, pos={308.00, 460.00}, size={140.00, 26.00}, proc=ButtonProc_bias_clear_VP, title="Clear all values…", fSize=13
+	Button t1_extrap, pos={16.00, 494.00}, size={432.00, 30.00}, proc=ButtonProc_bias_extrap_VP, title="Plot \f02E\f00\Bcut-off\M, \f02E\f00\BVBM\M, IP vs bias → IP(0 V)", fSize=15
+	SetVariable t1_ip0, pos={16.00, 532.00}, size={210.00, 22.00}, title="IP (0 V) / eV:", fSize=14
+	SetVariable t1_ip0, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:IP0_UPS
+	SetVariable t1_ip0err, pos={238.00, 532.00}, size={210.00, 22.00}, title="± σ / eV:", fSize=14
+	SetVariable t1_ip0err, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:IP0_UPS_sigma
+
+	// ③ Left: LEET → vacuum level. Right: LEIPS → EA.
+	Button t2_load, pos={16.00, 36.00}, size={420.00, 30.00}, proc=ButtonProc_LEIPS_load, title="Load LEET, LEET(der), LEIPS  (+Shift: LEIPS only)", fSize=14
+	TitleBox t2_leethead, pos={16.00, 74.00}, frame=0, fSize=14, title="\\f01① LEET: vacuum level"
+	TitleBox t2_leipshead, pos={236.00, 74.00}, frame=0, fSize=14, title="\\f01② LEIPS: EA"
+	PopupMenu t2_bandpass, pos={16.00, 164.00}, size={200.00, 23.00}, proc=PopMenuProc_bandpass_VP, title="Bandpass:", fSize=14
+	PopupMenu t2_bandpass, mode=(NumVarOrDefault("root:Macro_VP:type_bandpass_filter", 1)), value=#"\"1_4.77 eV;2_4.43 eV;3_4.35 eV;4_3.65 eV;5_4.88 eV;6_5.79 eV;7_3.70 eV\""
+	TitleBox t2_peaknote, pos={16.00, 98.00}, frame=0, fSize=11, title="Cursors (A, B) around the peak"
+	Button t2_fit, pos={16.00, 116.00}, size={200.00, 30.00}, proc=ButtonProc_fitting_EpeakofLEETder_VP, title="Fit \\f02E\\f00\\Bpeak\\M of LEET(der)", fSize=14
+	SetVariable t2_epeak, pos={16.00, 205.00}, size={200.00, 22.00}, title="\\f02E\\f00\\Bpeak\\M (V):", fSize=14
+	SetVariable t2_epeak, limits={-Inf, Inf, 0}, value=root:Macro_VP:W_coef_Epeak_LEET_der[2]
+	SetVariable t2_evac, pos={16.00, 231.00}, size={200.00, 22.00}, title="\\f02E\\f00\\Bvac.\\M (V):", fSize=14
+	SetVariable t2_evac, limits={-Inf, Inf, 0}, value=root:Macro_VP:Evac_LEET_der
+	Button t2_drawevac, pos={16.00, 271.00}, size={200.00, 30.00}, proc=ButtonProc_draw_Evac_VP, title="Draw the line of \\f02E\\f00\\Bvac.\\M", fSize=14
+	SetVariable t2_order, pos={236.00, 98.00}, size={200.00, 22.00}, title="Order of LEIPS trace:", fSize=13
+	SetVariable t2_order, value=root:Macro_VP:No_of_LEIPS_wave
+	Button t2_convert, pos={236.00, 126.00}, size={200.00, 30.00}, proc=ButtonProc_convert_Evac_VP, title="Convert \\f02V\\f00\\Bbias\\M → \\f02E\\f00\\Bvac.\\M", fSize=14
+	PopupMenu t2_graph, pos={236.00, 172.00}, size={200.00, 20.00}, proc=VP_TabGraphPopProc, fSize=12, title="Graph:"
+	PopupMenu t2_graph, mode=1, popvalue="(none)", value=#"VP_GraphMenuList()"
+	Button t2_cursor, pos={236.00, 210.00}, size={200.00, 24.00}, proc=ButtonProc_for_LEIPS_fitting, title="Put cursors A–D", fSize=13
+	Button t2_cbm, pos={236.00, 254.00}, size={200.00, 30.00}, proc=ButtonProc_1_VP, title="CBM edge", fSize=15
+	Button t2_bg, pos={236.00, 304.00}, size={200.00, 30.00}, proc=ButtonProc_REELS_BG_VP, title="BG(LEIPS)", fSize=15
+	Button t2_calc, pos={236.00, 354.00}, size={200.00, 30.00}, proc=ButtonProc_calcEA_VP, title="Calculate EA", fSize=16
+	SetVariable t2_ea, pos={236.00, 392.00}, size={200.00, 22.00}, title="EA (eV):", fSize=14
+	SetVariable t2_ea, format="%.3f", limits={-Inf, Inf, 0}, value=root:Macro_VP:EA_LEIPS
+
+	// ④ Combined UPS-LEIPS energy diagram; fields and adjustments update the graph live.
+	Button t3_fill, pos={16.00, 34.00}, size={420.00, 26.00}, proc=ButtonProc_fill_UPSLEIPS_VP, title="Fill from results now: VBM (①), IP (0 V) (②), EA (③)", fSize=13
+	CheckBox t3_auto, pos={16.00, 66.00}, size={300.00, 16.00}, proc=VP_UPSLEIPSAutoProc, title="Update the fields automatically from results", fSize=12
+	CheckBox t3_auto, variable=root:Macro_VP:UL_autofill
+	SetVariable t3_vbm, pos={16.00, 88.00}, size={250.00, 22.00}, proc=VP_UPSLEIPSParamProc, title="\\f02E\\f00\\BF\\M − \\f02E\\f00\\BVBM\\M (eV):", fSize=14
+	SetVariable t3_vbm, limits={-Inf, Inf, 0.01}, value=root:Macro_VP:EF_minus_EVBM_UPSLEIPS
+	SetVariable t3_ip, pos={16.00, 114.00}, size={250.00, 22.00}, proc=VP_UPSLEIPSParamProc, title="IP (eV):", fSize=14
+	SetVariable t3_ip, limits={-Inf, Inf, 0.01}, value=root:Macro_VP:IP_UPSLEIPS
+	SetVariable t3_ea, pos={16.00, 140.00}, size={250.00, 22.00}, proc=VP_UPSLEIPSParamProc, title="EA (eV):", fSize=14
+	SetVariable t3_ea, limits={-Inf, Inf, 0.01}, value=root:Macro_VP:EA_UPSLEIPS
+	TitleBox t3_step1, pos={16.00, 172.00}, size={420.00, 22.00}, frame=0, fSize=16, fixedSize=1, variable=root:Macro_VP:UL_step1
+	TitleBox t3_step2, pos={16.00, 198.00}, size={420.00, 22.00}, frame=0, fSize=16, fixedSize=1, variable=root:Macro_VP:UL_step2
+	Button t3_create, pos={16.00, 228.00}, size={260.00, 30.00}, proc=ButtonProc_create_UPSLEIPS_VP, title="Create UPS-LEIPS graph", fSize=15
+	TitleBox t3_head, pos={16.00, 270.00}, frame=0, fSize=14, title="\\f01Adjust the UPS–LEIPS graph"
+	TitleBox t3_target, pos={16.00, 292.00}, size={290.00, 18.00}, frame=0, fSize=12, fixedSize=1, variable=root:Macro_VP:UPSLEIPS_status
+	Button t3_usetop, pos={316.00, 288.00}, size={120.00, 22.00}, proc=ButtonProc_target_UPSLEIPS_VP, title="Use top graph", fSize=12
+	SetVariable t3_upsoff, pos={16.00, 320.00}, size={200.00, 20.00}, proc=VP_UPSLEIPSViewProc, title="UPS Y offset:", fSize=12
+	SetVariable t3_upsoff, limits={-Inf, Inf, 1}, value=root:Macro_VP:UL_UPS_yoff
+	Slider t3_upsoff_sl, pos={226.00, 322.00}, size={210.00, 16.00}, proc=VP_UPSLEIPSSliderProc, vert=0, side=0, ticks=0
+	Slider t3_upsoff_sl, limits={-1, 1, 0}, variable=root:Macro_VP:UL_UPS_yoff
+	SetVariable t3_upsmul, pos={16.00, 346.00}, size={200.00, 20.00}, proc=VP_UPSLEIPSViewProc, title="UPS Y ×:", fSize=12
+	SetVariable t3_upsmul, limits={0, Inf, 0.05}, value=root:Macro_VP:UL_UPS_ymul
+	Slider t3_upsmul_sl, pos={226.00, 348.00}, size={210.00, 16.00}, proc=VP_UPSLEIPSSliderProc, vert=0, side=0, ticks=0
+	Slider t3_upsmul_sl, limits={0.05, 5, 0}, variable=root:Macro_VP:UL_UPS_ymul
+	SetVariable t3_leipsoff, pos={16.00, 378.00}, size={200.00, 20.00}, proc=VP_UPSLEIPSViewProc, title="LEIPS Y offset:", fSize=12
+	SetVariable t3_leipsoff, limits={-Inf, Inf, 1}, value=root:Macro_VP:UL_LEIPS_yoff
+	Slider t3_leipsoff_sl, pos={226.00, 380.00}, size={210.00, 16.00}, proc=VP_UPSLEIPSSliderProc, vert=0, side=0, ticks=0
+	Slider t3_leipsoff_sl, limits={-1, 1, 0}, variable=root:Macro_VP:UL_LEIPS_yoff
+	SetVariable t3_leipsmul, pos={16.00, 404.00}, size={200.00, 20.00}, proc=VP_UPSLEIPSViewProc, title="LEIPS Y ×:", fSize=12
+	SetVariable t3_leipsmul, limits={0, Inf, 0.05}, value=root:Macro_VP:UL_LEIPS_ymul
+	Slider t3_leipsmul_sl, pos={226.00, 406.00}, size={210.00, 16.00}, proc=VP_UPSLEIPSSliderProc, vert=0, side=0, ticks=0
+	Slider t3_leipsmul_sl, limits={0.05, 5, 0}, variable=root:Macro_VP:UL_LEIPS_ymul
+	SetVariable t3_xleft, pos={16.00, 436.00}, size={200.00, 20.00}, proc=VP_UPSLEIPSViewProc, title="X left end (eV):", fSize=12
+	SetVariable t3_xleft, limits={-Inf, Inf, 0.5}, value=root:Macro_VP:UL_xleft
+	Slider t3_xleft_sl, pos={226.00, 438.00}, size={210.00, 16.00}, proc=VP_UPSLEIPSSliderProc, vert=0, side=0, ticks=0
+	Slider t3_xleft_sl, limits={-20, 20, 0}, variable=root:Macro_VP:UL_xleft
+	SetVariable t3_xright, pos={16.00, 462.00}, size={200.00, 20.00}, proc=VP_UPSLEIPSViewProc, title="X right end (eV):", fSize=12
+	SetVariable t3_xright, limits={-Inf, Inf, 0.5}, value=root:Macro_VP:UL_xright
+	Slider t3_xright_sl, pos={226.00, 464.00}, size={210.00, 16.00}, proc=VP_UPSLEIPSSliderProc, vert=0, side=0, ticks=0
+	Slider t3_xright_sl, limits={-20, 20, 0}, variable=root:Macro_VP:UL_xright
+	Button t3_resety, pos={16.00, 494.00}, size={135.00, 24.00}, proc=ButtonProc_reset_UPSLEIPS_VP, title="Reset Y", fSize=13, userdata(which)="1"
+	Button t3_resetx, pos={159.00, 494.00}, size={135.00, 24.00}, proc=ButtonProc_reset_UPSLEIPS_VP, title="Reset X", fSize=13, userdata(which)="2"
+	Button t3_resetall, pos={301.00, 494.00}, size={135.00, 24.00}, proc=ButtonProc_reset_UPSLEIPS_VP, title="Reset all", fSize=13, userdata(which)="3"
+
+	// REELS: ① Load → ② E_loss axis → ③ Onset → ④ BG → ⑤ Band gap
+	Button t4_load, pos={16.00, 36.00}, size={200.00, 28.00}, proc=ButtonProc_3_VP, title="① Load (*.csv)", fSize=14
+	Button t4_style, pos={16.00, 82.00}, size={200.00, 28.00}, proc=ButtonProc_for_REELS_style, title="② E\\Bloss\\M axis (+Shift: KE)", fSize=14
+	PopupMenu t4_graph, pos={16.00, 128.00}, size={420.00, 20.00}, proc=VP_TabGraphPopProc, fSize=12, title="REELS graph:"
+	PopupMenu t4_graph, mode=1, popvalue="(none)", value=#"VP_GraphMenuList()"
+	Button t4_cursor, pos={16.00, 156.00}, size={200.00, 24.00}, proc=ButtonProc_forREELS_cursor, title="Put cursors A–D", fSize=13
+	Button t4_edge, pos={16.00, 200.00}, size={200.00, 28.00}, proc=ButtonProc_REELS_edge_VP, title="③ Onset edge", fSize=14
+	Button t4_bg, pos={16.00, 248.00}, size={200.00, 28.00}, proc=ButtonProc_REELS_bg_label_VP, title="④ BG (+Shift: flat)", fSize=14
+	Button t4_calc, pos={16.00, 294.00}, size={200.00, 28.00}, proc=ButtonProc_for_REELS_fitting, title="⑤ Band gap", fSize=15
+	SetVariable t4_eg, pos={16.00, 330.00}, size={200.00, 22.00}, title="\\f02E\\f00\\Bg\\M (eV):", fSize=14
+	SetVariable t4_eg, format="%.3f", limits={-Inf, Inf, 0}, value=root:Macro_VP:Eg_REELS
+
+	// Always visible: sample name and graph helpers for the top graph
+	SetVariable setvar_sample_name_UPS_analysis_VP, pos={10.00, 586.00}, size={280.00, 20.00}, proc=SetVarProc_UPS_analysis_VP, title="Sample name:"
+	SetVariable setvar_sample_name_UPS_analysis_VP, fSize=12, limits={-Inf, Inf, 0}, value=root:Macro_VP:UPS_analysis:sample_name
+	CheckBox vp_live, pos={300.00, 588.00}, size={150.00, 16.00}, proc=VP_LiveFitProc, title="Live fit on cursor move", fSize=12
+	CheckBox vp_live, variable=root:Macro_VP:UPS_live_fit
+	Button button4, pos={10.00, 612.00}, size={240.00, 26.00}, proc=ButtonProc_4_VP, title="Graph style (+Shift: hide Y axis)", fSize=13
+	Button button6, pos={256.00, 612.00}, size={94.00, 26.00}, proc=ButtonProc_6_VP, title="X exp (1%)", fSize=13
+	Button button5, pos={356.00, 612.00}, size={94.00, 26.00}, proc=ButtonProc_5_VP, title="Y exp (1%)", fSize=13
+	VP_ShowPanelTab(WinName(0, 64), NumVarOrDefault("root:Macro_VP:VP_panel_tab", 0))
 EndMacro
 
 Function ButtonProc_3_VP(string ctrlName) : ButtonControl
@@ -969,6 +1131,7 @@ End
 
 Function ButtonProc_extract_VP(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	extract_values_VP()
 End
 
@@ -1049,11 +1212,15 @@ Function Load_LEET_LEET_der_LEIPS()
 	WAVE/Z Y_wave_LEIPS
 	get_last_wave_ref_for_VP(Y_wave_LEIPS, X_wave_LEIPS)
 
-	Display/W=(36, 311, 730, 769)
+	STRUCT Rect slot
+	VP_GraphSlot(0, 2, slot)
+	Display/W=(slot.left, slot.top, slot.right, slot.bottom)
 	appendtograph Y_wave_LEET vs X_wave_LEET
 	appendtograph Y_wave_LEET_der vs X_wave_LEET_der
 	appendtograph/R Y_wave_LEIPS vs X_wave_LEIPS
 	graph_style_LEET_LEETder_LEIPS()
+	// Live fit in tab ③ uses the Gaussian LEET(der) fit on this graph.
+	SetWindow kwTopWin, userdata(VP_role)="LEET"
 
 	variable left_max  = wavemax(Y_wave_LEET)
 	variable left_max2 = wavemax(Y_wave_LEET_der)
@@ -1104,7 +1271,7 @@ Function graph_style_LEET_LEETder_LEIPS()
 
 	graph_style_LEET_VP()
 	ModifyGraph rgb[0]=(2, 39321, 1), rgb[1]=(1, 16019, 65535), rgb[2]=(65535, 0, 0)
-	ModifyGraph expand=2
+	ModifyGraph expand=1
 	Label right, "\\Z16\\f01\n Intensity / a.u. "
 	ModifyGraph margin(right)=60
 	TextBox/C/N=text_LEIPS/F=0/A=LC/X=80.00/Y=41.00 "\\K(65535,0,0)LEIPS"
@@ -1112,10 +1279,15 @@ Function graph_style_LEET_LEETder_LEIPS()
 	TextBox/C/N=text_LEET_der/F=0/A=LC/X=3.00/Y=41.00 "\\K(1,16019,65535)LEET(der)"
 End
 
-Function fitgauss_forEvac_VP()
+// quiet=1 (live fit) returns -1 instead of an Abort dialog when the fit cannot run.
+Function fitgauss_forEvac_VP([variable quiet])
 
+	quiet = !ParamIsDefault(quiet) && quiet
 	variable p1, p2
 	if(VP_ValidateCursors("A", "B", 5, p1, p2) < 0)
+		if(quiet)
+			return -1
+		endif
 		Abort "LEET peak fit requires five finite points on the same source Y/X trace."
 	endif
 	WAVE   source  = CsrWaveRef(A)
@@ -1129,6 +1301,9 @@ Function fitgauss_forEvac_VP()
 		CurveFit/Q/N gauss, kwCWave=coefficients, source[p1, p2]
 	endif
 	if(V_fitError || V_fitQuitReason || numtype(coefficients[0]) || numtype(coefficients[1]) || numtype(coefficients[2]) || numtype(coefficients[3]) || coefficients[3] == 0)
+		if(quiet)
+			return -1
+		endif
 		Abort "LEET peak fit failed. Existing Evac and coefficients were preserved."
 	endif
 	Duplicate/O coefficients, root:Macro_VP:W_coef_Epeak_LEET_der
@@ -1150,7 +1325,9 @@ Function fitgauss_forEvac_VP()
 		AppendToGraph fit
 	endif
 	ModifyGraph rgb($fitname)=(65535, 0, 0), hideTrace($fitname)=0
+	SetWindow $(WinName(0, 1)), hook(VP_snap)=VP_CursorSnapHook
 	Calc_Evac_VP()
+	return 0
 End
 
 Function ButtonProc_fitting_EpeakofLEETder_VP(string ctrlName) : ButtonControl
@@ -1219,12 +1396,11 @@ Function draw_line_Evac_VP()
 	string   name_of_targetwindow = stringfromlist(0, winlist("*", ";", "win:1"))
 	ModifyGraph hideTrace[3]=1
 	DrawAction/W=$(name_of_targetwindow) delete
+	// Drawing needs no tool palette; showing it shifted the window sideways.
 
-	ShowTools/A/W=$(name_of_targetwindow) arrow
 	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=prel, dash=3
 	DrawLine/W=$(name_of_targetwindow) X_max, 0.17, X_max, 1
 
-	ShowTools/A/W=$(name_of_targetwindow) arrow
 	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=prel, dash=3
 	DrawLine/W=$(name_of_targetwindow) X_min, 0.17, X_min, 1
 
@@ -1240,7 +1416,6 @@ Function draw_line_Evac_VP()
 
 	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=left, textxjust=1
 	DrawText/W=$(name_of_targetwindow) (X_min + X_max) / 2, Y_max * 0.85 / 2, "+" + num2str_for_VP(get_energy_of_bandpassfilter(type_bandpass), "%.2f") + " eV"
-	HideTools/A/W=$(name_of_targetwindow)
 
 	variable X_graph_max  = get_max_value_of_axis(0)
 	variable X_graph_max2 = Evac_LEET_der + 0.5
@@ -1273,13 +1448,14 @@ Function convert_Vbias_to_Evac_and_draw_graph(variable order_of_waves)
 	wave_of_X_axis_vsEvac += Evac_LEET_der
 
 	STRUCT Rect graph_pos
-	calc_graph_position(graph_pos)
+	VP_GraphSlot(3, 1, graph_pos)
 
 	Display/W=(graph_pos.left, graph_pos.top, graph_pos.right, graph_pos.bottom) wave_Y_axis vs wave_of_X_axis_vsEvac
 	graph_style_LEET_VP()
 	Label bottom, "\\Z16\\f01Energy from \\f03E\\B\\Z16\\f01vac.\\M\\Z16\\f01 / eV"
 	SetAxis/A/R bottom
 	TextBox/C/N=text0/F=0/A=LC/X=3.00/Y=40.00 "\f01LEIPS"
+	SetWindow kwTopWin, userdata(VP_role)="LEIPS"
 End
 
 Function get_max_value_of_axis(variable typ)
@@ -1310,8 +1486,19 @@ End
 
 Function ButtonProc_calcEA_VP(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	calc_VBM_or_Ecutoff_or_EA(3)
+	VP_LinkTopGraphIfNone(2)
 End
+
+// ============================================================
+// UPS-LEIPS energy diagram
+//
+// The graph is created once from the VB graph and the LEIPS vs E_vac graph.
+// Afterwards E_F − E_VBM, IP and EA only move the LEIPS trace and the
+// annotations; the axis ranges are frozen at creation, and the trace
+// offsets, multipliers and X range are set from tab ④.
+// ============================================================
 
 Function draw_UPSLEIPS_graph()
 
@@ -1319,8 +1506,16 @@ Function draw_UPSLEIPS_graph()
 	NVAR     IP_UPSLEIPS            = root:Macro_VP:IP_UPSLEIPS
 	variable value_of_shift         = EF_minus_EVBM_UPSLEIPS - IP_UPSLEIPS
 
-	string name_of_graph_LEIPS = stringfromlist(0, winlist("*", ";", "win:1"))
-	string name_of_graph_VB    = stringfromlist(1, winlist("*", ";", "win:1"))
+	// Graphs linked in tabs ① and ③; without both links, the last two clicked graphs.
+	string name_of_graph_LEIPS = VP_TabGraph(2)
+	string name_of_graph_VB    = VP_TabGraph(0)
+	if(strlen(name_of_graph_LEIPS) == 0 || strlen(name_of_graph_VB) == 0)
+		name_of_graph_LEIPS = stringfromlist(0, winlist("*", ";", "win:1"))
+		name_of_graph_VB    = stringfromlist(1, winlist("*", ";", "win:1"))
+	endif
+	if(strlen(name_of_graph_LEIPS) == 0 || strlen(name_of_graph_VB) == 0)
+		Abort "Link the VB graph (tab ①) and the LEIPS graph (tab ③), or click the VB graph and then the LEIPS vs. Evac graph."
+	endif
 	print name_of_graph_LEIPS; print name_of_graph_VB
 
 	string Y_wave_name_VB = stringfromlist(0, traceNameList(name_of_graph_VB, ";", 1))
@@ -1335,19 +1530,52 @@ Function draw_UPSLEIPS_graph()
 	WAVE wave_X_UPSLEIPS = $(GetWavesDataFolder(wave_X_LEIPS, 2) + "_UPSLEIPS")
 	wave_X_UPSLEIPS += value_of_shift
 
-	Display/W=(36, 798, 602, 1256)
+	string graph = UniqueName("UPSLEIPS", 6, 0)
+	STRUCT Rect slot
+	VP_GraphSlot(0, 3, slot)
+	Display/N=$graph/W=(slot.left, slot.top, slot.left + 566, slot.top + 458)
 	appendtograph wave_Y_VB vs wave_X_VB
 	appendtograph/R wave_Y_LEIPS vs wave_X_UPSLEIPS
+	string traces     = TraceNameList(graph, ";", 1)
+	string upsTrace   = StringFromList(0, traces)
+	string leipsTrace = StringFromList(1, traces)
 
 	variable left_max = wavemax(wave_Y_VB)
 	SetAxis left, *, left_max * 1.2
 	variable right_max = wavemax(wave_Y_LEIPS)
 	SetAxis right, *, right_max * 1.2
 
-	ModifyGraph rgb($(Y_wave_name_VB))=(1, 16019, 65535)
-	ModifyGraph rgb($(Y_wave_name_LEIPS))=(65535, 0, 0)
+	ModifyGraph rgb($upsTrace)=(1, 16019, 65535)
+	ModifyGraph rgb($leipsTrace)=(65535, 0, 0)
 	graph_style_UPSLEIPS()
-	draw_line_UPSLEIPS()
+	// Freeze every axis at its first range so later changes never rescale the plot.
+	DoUpdate/W=$graph
+	VP_FreezeAxis(graph, "bottom")
+	VP_FreezeAxis(graph, "left")
+	VP_FreezeAxis(graph, "right")
+	// SetWindow accepts one userdata keyword per command.
+	SetWindow $graph, userdata(VP_UPSLEIPS)="1"
+	SetWindow $graph, userdata(VP_upsTrace)=upsTrace
+	SetWindow $graph, userdata(VP_leipsTrace)=leipsTrace
+	SetWindow $graph, userdata(VP_leipsX)=GetWavesDataFolder(wave_X_LEIPS, 2)
+	SetWindow $graph, userdata(VP_leipsXshift)=GetWavesDataFolder(wave_X_UPSLEIPS, 2)
+	VP_SelectUPSLEIPSGraph(graph)
+	VP_ResetUPSLEIPSView(3)
+	VP_DrawUPSLEIPSLines(graph)
+	return 0
+End
+
+// Fixes the axis at its current ends (orientation kept) and records them for reset.
+Function VP_FreezeAxis(string graph, string axis)
+
+	GetAxis/W=$graph/Q $axis
+	if(V_flag)
+		return -1
+	endif
+	VP_SetAxisRange(graph, axis, V_min, V_max)
+	string ranges = ReplaceStringByKey(axis, GetUserData(graph, "", "VP_axes0"), num2str(V_min) + "," + num2str(V_max), "=", ";")
+	SetWindow $graph, userdata(VP_axes0)=ranges
+	return 0
 End
 
 Function graph_style_UPSLEIPS()
@@ -1366,75 +1594,340 @@ End
 
 Function draw_line_UPSLEIPS()
 
+	VP_DrawUPSLEIPSLines(stringfromlist(0, winlist("*", ";", "win:1")))
+End
+
+// Vacuum level, VBM, CBM, IP, EA and Eg annotations, redrawn on ProgFront.
+Function VP_DrawUPSLEIPSLines(string name_of_targetwindow)
+
 	NVAR     EF_minus_EVBM_UPSLEIPS = root:Macro_VP:EF_minus_EVBM_UPSLEIPS
 	NVAR     IP_UPSLEIPS            = root:Macro_VP:IP_UPSLEIPS
 	NVAR     EA_UPSLEIPS            = root:Macro_VP:EA_UPSLEIPS
 	variable Evac_UPS               = EF_minus_EVBM_UPSLEIPS - IP_UPSLEIPS
 	variable EA_UPS                 = Evac_UPS + EA_UPSLEIPS
 
-	string name_of_targetwindow = stringfromlist(0, winlist("*", ";", "win:1"))
-
-	DrawAction/W=$(name_of_targetwindow) delete
+	if(WinType(name_of_targetwindow) != 1)
+		return -1
+	endif
+	SetDrawLayer/W=$(name_of_targetwindow)/K ProgFront
 
 	//Evac
-	ShowTools/A/W=$(name_of_targetwindow) arrow
 	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=prel, dash=3
 	DrawLine/W=$(name_of_targetwindow) Evac_UPS, 0.15, Evac_UPS, 1
 	//Evac_note
-	SetDrawEnv/W=$(name_of_targetwindow) textrot=-90
 	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=prel, textyjust=1, textrot=-90, fsize=10
 	string text_for_Evac = "Vacuum level (" + num2str_for_VP(round((Evac_UPS) * 100) * 0.01, "%.2f") + " eV)"
 	text_for_Evac = ReplaceString("-", text_for_Evac, "−")
 	DrawText/W=$(name_of_targetwindow) Evac_UPS, 0.6, text_for_Evac
 
 	//VBM
-	ShowTools/A/W=$(name_of_targetwindow) arrow
 	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=prel, dash=3
 	DrawLine/W=$(name_of_targetwindow) EF_minus_EVBM_UPSLEIPS, 0.15, EF_minus_EVBM_UPSLEIPS, 1
-
 	//VBM_note
-	SetDrawEnv/W=$(name_of_targetwindow) textrot=-90
 	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=prel, textyjust=1, textrot=-90, fsize=11
-	string text_for_VBM = "VBM"
-	text_for_VBM = ReplaceString("-", text_for_VBM, "−")
-	DrawText/W=$(name_of_targetwindow) EF_minus_EVBM_UPSLEIPS, 0.7, text_for_VBM
+	DrawText/W=$(name_of_targetwindow) EF_minus_EVBM_UPSLEIPS, 0.7, "VBM"
 
 	//IP
-	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=prel, arrow=1; DelayUpdate
+	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=prel, arrow=1
 	DrawLine/W=$(name_of_targetwindow) Evac_UPS, 0.18, EF_minus_EVBM_UPSLEIPS, 0.18
 	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=prel, textxjust=1, fsize=11
 	DrawText/W=$(name_of_targetwindow) (Evac_UPS + EF_minus_EVBM_UPSLEIPS) / 2, 0.17, "IP= " + num2str_for_VP(round(IP_UPSLEIPS * 100) * 0.01, "%.2f") + " eV"
 
 	//CBM
-	ShowTools/A/W=$(name_of_targetwindow) arrow
 	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=prel, dash=3
 	DrawLine/W=$(name_of_targetwindow) EA_UPS, 0.35, EA_UPS, 1
-
 	//CBM_note
-	SetDrawEnv/W=$(name_of_targetwindow) textrot=-90
 	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=prel, textyjust=1, textxjust=2, textrot=-90, fsize=11
-	string text_for_CBM = "CBM"
-	text_for_CBM = ReplaceString("-", text_for_CBM, "−")
-	DrawText/W=$(name_of_targetwindow) EA_UPS, 0.7, text_for_CBM
+	DrawText/W=$(name_of_targetwindow) EA_UPS, 0.7, "CBM"
 
 	//EA
-	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=prel, arrow=1; DelayUpdate
+	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=prel, arrow=1
 	DrawLine/W=$(name_of_targetwindow) Evac_UPS, 0.35, EA_UPS, 0.35
 	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=prel, textxjust=2, fsize=11
 	DrawText/W=$(name_of_targetwindow) Evac_UPS, 0.34, "EA= " + num2str_for_VP(round(EA_UPSLEIPS * 100) * 0.01, "%.2f") + " eV "
 
 	//bandgap
-	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=prel, arrow=3; DelayUpdate
+	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=prel, arrow=3
 	DrawLine/W=$(name_of_targetwindow) EF_minus_EVBM_UPSLEIPS, 0.5, EA_UPS, 0.5
 	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=prel, textxjust=1, fsize=11
 	DrawText/W=$(name_of_targetwindow) (EF_minus_EVBM_UPSLEIPS + EA_UPS) / 2, 0.49, "\f02E\B\f00g\M= " + num2str_for_VP(round((IP_UPSLEIPS - EA_UPSLEIPS) * 100) * 0.01, "%.2f") + " eV"
+	SetDrawLayer/W=$(name_of_targetwindow) UserFront
+	return 0
+End
 
-	HideTools/A/W=$(name_of_targetwindow)
+Function VP_InitUPSLEIPSGlobals()
+
+	string names    = "UL_UPS_yoff;UL_UPS_ymul;UL_LEIPS_yoff;UL_LEIPS_ymul;UL_xleft;UL_xright;UL_autofill"
+	string defaults = "0;1;0;1;NaN;NaN;1"
+	variable i
+	for(i = 0; i < ItemsInList(names); i += 1)
+		NVAR/Z value = $("root:Macro_VP:" + StringFromList(i, names))
+		if(!NVAR_Exists(value))
+			variable/G $("root:Macro_VP:" + StringFromList(i, names)) = str2num(StringFromList(i, defaults))
+		endif
+	endfor
+	SVAR/Z graph = root:Macro_VP:UPSLEIPS_graph
+	if(!SVAR_Exists(graph))
+		string/G root:Macro_VP:UPSLEIPS_graph  = ""
+		string/G root:Macro_VP:UPSLEIPS_status = "No UPS–LEIPS graph yet."
+	endif
+End
+
+// The UPS-LEIPS graph that tab ④ controls, or "" if it is gone.
+Function/S VP_CurrentUPSLEIPSGraph()
+
+	SVAR/Z graph = root:Macro_VP:UPSLEIPS_graph
+	if(!SVAR_Exists(graph) || WinType(graph) != 1)
+		return ""
+	endif
+	if(cmpstr(GetUserData(graph, "", "VP_UPSLEIPS"), "1") != 0)
+		return ""
+	endif
+	return graph
+End
+
+Function VP_SelectUPSLEIPSGraph(string graph)
+
+	VP_InitUPSLEIPSGlobals()
+	if(WinType(graph) != 1 || cmpstr(GetUserData(graph, "", "VP_UPSLEIPS"), "1") != 0)
+		return -1
+	endif
+	string/G root:Macro_VP:UPSLEIPS_graph  = graph
+	string/G root:Macro_VP:UPSLEIPS_status = "Target graph: " + graph
+	// Controls show the offsets and X range of this graph.
+	NVAR   uo   = root:Macro_VP:UL_UPS_yoff
+	NVAR   um   = root:Macro_VP:UL_UPS_ymul
+	NVAR   lo   = root:Macro_VP:UL_LEIPS_yoff
+	NVAR   lm   = root:Macro_VP:UL_LEIPS_ymul
+	NVAR   xl   = root:Macro_VP:UL_xleft
+	NVAR   xr   = root:Macro_VP:UL_xright
+	string view = GetUserData(graph, "", "VP_view")
+	uo = VP_ViewValue(view, "uo", 0)
+	um = VP_ViewValue(view, "um", 1)
+	lo = VP_ViewValue(view, "lo", 0)
+	lm = VP_ViewValue(view, "lm", 1)
+	// The energy axis runs from high (left) to low (right). Graphs made by older
+	// versions may have lost the reverse setting or been flipped by Autoscale Axes.
+	DoUpdate/W=$graph
+	GetAxis/W=$graph/Q bottom
+	VP_SetAxisRange(graph, "bottom", max(V_min, V_max), min(V_min, V_max))
+	GetAxis/W=$graph/Q bottom
+	xl = V_min
+	xr = V_max
+	return 0
+End
+
+// "start,end" of an axis when the graph was created.
+Function/S VP_InitialRange(string graph, string axis)
+
+	return StringByKey(axis, GetUserData(graph, "", "VP_axes0"), "=", ";")
+End
+
+Function VP_ViewValue(string view, string key, variable fallback)
+
+	variable value = NumberByKey(key, view, "=", ";")
+	return numtype(value) ? fallback : value
+End
+
+// Recomputes the LEIPS energy axis and the annotations from E_F − E_VBM, IP and EA.
+Function VP_UpdateUPSLEIPSGraph()
+
+	string graph = VP_CurrentUPSLEIPSGraph()
+	if(strlen(graph) == 0)
+		return 0
+	endif
+	NVAR   vbm   = root:Macro_VP:EF_minus_EVBM_UPSLEIPS
+	NVAR   ip    = root:Macro_VP:IP_UPSLEIPS
+	WAVE/Z src   = $GetUserData(graph, "", "VP_leipsX")
+	WAVE/Z moved = $GetUserData(graph, "", "VP_leipsXshift")
+	if(WaveExists(src) && WaveExists(moved) && numpnts(src) == numpnts(moved) && numtype(vbm - ip) == 0)
+		moved = src[p] + (vbm - ip)
+	endif
+	VP_DrawUPSLEIPSLines(graph)
+	return 1
+End
+
+// Applies the Y offsets, Y multipliers and X range from the tab ④ controls.
+Function VP_ApplyUPSLEIPSView()
+
+	string graph = VP_CurrentUPSLEIPSGraph()
+	if(strlen(graph) == 0)
+		return 0
+	endif
+	NVAR   uo         = root:Macro_VP:UL_UPS_yoff
+	NVAR   um         = root:Macro_VP:UL_UPS_ymul
+	NVAR   lo         = root:Macro_VP:UL_LEIPS_yoff
+	NVAR   lm         = root:Macro_VP:UL_LEIPS_ymul
+	NVAR   xl         = root:Macro_VP:UL_xleft
+	NVAR   xr         = root:Macro_VP:UL_xright
+	string upsTrace   = GetUserData(graph, "", "VP_upsTrace")
+	string leipsTrace = GetUserData(graph, "", "VP_leipsTrace")
+	if(WhichListItem(upsTrace, TraceNameList(graph, ";", 1)) >= 0)
+		ModifyGraph/W=$graph offset($upsTrace)={0, uo}, muloffset($upsTrace)={0, um}
+	endif
+	if(WhichListItem(leipsTrace, TraceNameList(graph, ";", 1)) >= 0)
+		ModifyGraph/W=$graph offset($leipsTrace)={0, lo}, muloffset($leipsTrace)={0, lm}
+	endif
+	if(numtype(xl) == 0 && numtype(xr) == 0 && xl != xr)
+		VP_SetAxisRange(graph, "bottom", xl, xr)
+	endif
+	SetWindow $graph, userdata(VP_view)="uo=" + num2str(uo) + ";um=" + num2str(um) + ";lo=" + num2str(lo) + ";lm=" + num2str(lm) + ";"
+	return 1
+End
+
+// which: 1 = Y offsets and multipliers, 2 = X range at creation, 3 = both.
+Function VP_ResetUPSLEIPSView(variable which)
+
+	VP_InitUPSLEIPSGlobals()
+	string graph = VP_CurrentUPSLEIPSGraph()
+	if(which & 1)
+		variable/G root:Macro_VP:UL_UPS_yoff   = 0
+		variable/G root:Macro_VP:UL_UPS_ymul   = 1
+		variable/G root:Macro_VP:UL_LEIPS_yoff = 0
+		variable/G root:Macro_VP:UL_LEIPS_ymul = 1
+	endif
+	if((which & 2) && strlen(graph))
+		string     range                   = VP_InitialRange(graph, "bottom")
+		variable/G root:Macro_VP:UL_xleft  = str2num(StringFromList(0, range, ","))
+		variable/G root:Macro_VP:UL_xright = str2num(StringFromList(1, range, ","))
+	endif
+	return VP_ApplyUPSLEIPSView()
+End
+
+// Tab ④ fields follow the results unless automatic update is switched off.
+Function VP_AutoFillUPSLEIPS()
+
+	NVAR/Z auto = root:Macro_VP:UL_autofill
+	if(!NVAR_Exists(auto) || auto == 0)
+		return 0
+	endif
+	NVAR/Z vbmUL = root:Macro_VP:EF_minus_EVBM_UPSLEIPS
+	NVAR/Z ipUL  = root:Macro_VP:IP_UPSLEIPS
+	NVAR/Z eaUL  = root:Macro_VP:EA_UPSLEIPS
+	if(!NVAR_Exists(vbmUL) || !NVAR_Exists(ipUL) || !NVAR_Exists(eaUL))
+		return 0
+	endif
+	if(VP_VBM0Ready())
+		NVAR vbm0 = root:Macro_VP:VBM_0V
+		vbmUL = vbm0
+	endif
+	NVAR/Z ip0     = root:Macro_VP:IP0_UPS
+	NVAR/Z ipValid = root:Macro_VP:VP_IP0_valid
+	if(NVAR_Exists(ip0) && NVAR_Exists(ipValid) && ipValid == 1 && numtype(ip0) == 0)
+		ipUL = ip0
+	endif
+	NVAR/Z ea      = root:Macro_VP:EA_LEIPS
+	NVAR/Z eaValid = root:Macro_VP:VP_EA_valid
+	if(NVAR_Exists(ea) && NVAR_Exists(eaValid) && eaValid == 1 && numtype(ea) == 0)
+		eaUL = ea
+	endif
+	VP_UpdateUPSLEIPSGraph()
+	return 1
+End
+
+// Slider and number limits follow the axis ranges of the target graph.
+Function VP_RefreshUPSLEIPSControls(string win)
+
+	ControlInfo/W=$win t3_upsoff
+	if(V_flag == 0)
+		return 0
+	endif
+	string graph = VP_CurrentUPSLEIPSGraph()
+	if(strlen(graph) == 0)
+		string/G root:Macro_VP:UPSLEIPS_status = "No UPS–LEIPS graph yet."
+		return 0
+	endif
+	VP_SetOffsetLimits(win, graph, "left", "t3_upsoff")
+	VP_SetOffsetLimits(win, graph, "right", "t3_leipsoff")
+	string   range = VP_InitialRange(graph, "bottom")
+	variable x0    = str2num(StringFromList(0, range, ","))
+	variable x1    = str2num(StringFromList(1, range, ","))
+	variable span  = abs(x1 - x0)
+	if(numtype(span) || span == 0)
+		return 0
+	endif
+	Slider t3_xleft_sl, win=$win, limits={min(x0, x1) - span, max(x0, x1) + span, 0}
+	Slider t3_xright_sl, win=$win, limits={min(x0, x1) - span, max(x0, x1) + span, 0}
+	return 1
+End
+
+Function VP_SetOffsetLimits(string win, string graph, string axis, string control)
+
+	string   range = VP_InitialRange(graph, axis)
+	variable span  = abs(str2num(StringFromList(1, range, ",")) - str2num(StringFromList(0, range, ",")))
+	if(numtype(span) || span == 0)
+		return 0
+	endif
+	Slider $(control + "_sl"), win=$win, limits={-span, span, 0}
+	SetVariable $control, win=$win, limits={-Inf, Inf, span / 100}
+	return 1
+End
+
+Function VP_UPSLEIPSParamProc(STRUCT WMSetVariableAction &sva) : SetVariableControl
+
+	if(sva.eventCode == 1 || sva.eventCode == 2 || sva.eventCode == 3)
+		VP_UpdateUPSLEIPSGraph()
+	endif
+	return 0
+End
+
+Function VP_UPSLEIPSViewProc(STRUCT WMSetVariableAction &sva) : SetVariableControl
+
+	if(sva.eventCode == 1 || sva.eventCode == 2 || sva.eventCode == 3)
+		VP_ApplyUPSLEIPSView()
+	endif
+	return 0
+End
+
+Function VP_UPSLEIPSSliderProc(STRUCT WMSliderAction &sa) : SliderControl
+
+	if(sa.eventCode & 1)
+		VP_ApplyUPSLEIPSView()
+	endif
+	return 0
+End
+
+Function VP_UPSLEIPSAutoProc(STRUCT WMCheckboxAction &cba) : CheckBoxControl
+
+	if(cba.eventCode == 2 && cba.checked)
+		VP_AutoFillUPSLEIPS()
+	endif
+	return 0
 End
 
 Function ButtonProc_create_UPSLEIPS_graph(string ctrlName) : ButtonControl
 
 	draw_UPSLEIPS_graph()
+End
+
+Function ButtonProc_create_UPSLEIPS_VP(STRUCT WMButtonAction &ba) : ButtonControl
+
+	if(ba.eventCode == 2)
+		draw_UPSLEIPS_graph()
+		VP_RefreshUPSLEIPSControls(ba.win)
+	endif
+	return 0
+End
+
+Function ButtonProc_target_UPSLEIPS_VP(STRUCT WMButtonAction &ba) : ButtonControl
+
+	if(ba.eventCode != 2)
+		return 0
+	endif
+	if(VP_SelectUPSLEIPSGraph(WinName(0, 1)) < 0)
+		Abort "The top graph is not a UPS-LEIPS graph made by this panel."
+	endif
+	VP_RefreshUPSLEIPSControls(ba.win)
+	VP_UpdateUPSLEIPSGraph()
+	return 0
+End
+
+Function ButtonProc_reset_UPSLEIPS_VP(STRUCT WMButtonAction &ba) : ButtonControl
+
+	if(ba.eventCode == 2)
+		VP_ResetUPSLEIPSView(str2num(GetUserData(ba.win, ba.ctrlName, "which")))
+	endif
+	return 0
 End
 
 //make_create_macro_text_allを前もって元のpxpで作っておく。
@@ -1704,7 +2197,10 @@ End
 Function SetVarProc_UPS_analysis_VP(string ctrlName, variable varNum, string varStr, string varName) : SetVariableControl
 
 	SVAR Svar_sample_name = root:Macro_VP:UPS_analysis:sample_name
-	TextBox/C/N=text_sample_name/F=0/B=1/A=LC/X=5.00/Y=40.00 Svar_sample_name
+	if(strlen(WinName(0, 1)))
+		TextBox/C/N=text_sample_name/F=0/B=1/A=LC/X=5.00/Y=40.00 Svar_sample_name
+	endif
+	VP_UpdateBiasGraphLabels()
 End
 
 Function put_cursor_for_VB_fitting()
@@ -1749,27 +2245,36 @@ End
 
 Function ButtonProc_for_VB_fitting_VP(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	put_cursor_for_VB_fitting()
+	VP_UpdateLiveHooks()
 End
 
 Function ButtonProc_for_IP_fitting_VP(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	put_cursor_for_IP_fitting()
+	VP_UpdateLiveHooks()
 End
 
 Function ButtonProc_for_LEIPS_fitting(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	put_cursor_for_LEIPS_fitting()
+	VP_UpdateLiveHooks()
 End
 
 Function ButtonProc_for_REELS_style(string ctrlName) : ButtonControl
 
+	// E_loss is the default axis; Shift keeps the kinetic-energy style.
 	variable keys = GetKeyState(0)
 	if(keys == 4)
-		change_Ek_to_Eloss_REELS()
-	else
 		graph_style_REELS()
+	else
+		change_Ek_to_Eloss_REELS()
 	endif
+	// The graph just styled or created is the REELS graph.
+	VP_LinkTabGraph(4, WinName(0, 1))
 End
 
 Function graph_style_REELS()
@@ -1781,7 +2286,9 @@ End
 
 Function ButtonProc_for_REELS_fitting(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	calc_VBM_or_Ecutoff_or_EA(4)
+	VP_LinkTopGraphIfNone(4)
 End
 
 Function change_Ek_to_Eloss_REELS()
@@ -1812,18 +2319,26 @@ Function change_Ek_to_Eloss_REELS()
 	put_cursor_for_REELS_fitting()
 End
 
+// Loaded spectra fill a 4-column grid in loading order. In a new experiment the usual
+// order VB, IP -5/-7/-10 V, LEET, LEET(der), LEIPS fills row 1 and row 2 up to column 3;
+// derived graphs use fixed slots: LEIPS vs E_vac (col 4, row 2), LEET/LEET(der)/LEIPS
+// (col 1, row 3), E_cut-off, E_VBM, IP vs bias (cols 2-4, row 3), UPS-LEIPS (col 1, row 4).
+Constant VP_GRAPH_COLUMNS = 4
+
 Function calc_graph_position(STRUCT Rect &graph_pos)
 
-	NVAR     count_of_plot = root:Macro_VP:plotn
-	variable yp            = floor((count_of_plot) / 6) + 1
+	NVAR count_of_plot = root:Macro_VP:plotn
+	VP_GraphSlot(mod(count_of_plot, VP_GRAPH_COLUMNS), floor(count_of_plot / VP_GRAPH_COLUMNS), graph_pos)
+	count_of_plot += 1
+End
 
-	variable xp = mod(count_of_plot, 6) + 1
+// Window rectangle (points) of grid column col and row row, both from 0.
+Function VP_GraphSlot(variable col, variable row, STRUCT Rect &graph_pos)
 
-	graph_pos.left   = 322 * (xp - 1)
-	graph_pos.top    = 53 + 258 * (yp - 1)
-	graph_pos.right  = 321 + 322 * (xp - 1)
-	graph_pos.bottom = 282 + 258 * (yp - 1)
-	count_of_plot   += 1
+	graph_pos.left   = 322 * col
+	graph_pos.top    = 53 + 258 * row
+	graph_pos.right  = graph_pos.left + 321
+	graph_pos.bottom = graph_pos.top + 229
 End
 
 Function get_filepath_from_S_filename_VP(string name_S_filename, string &output_path)
@@ -1849,11 +2364,1330 @@ Function ButtonProc_convert_Evac_VP(string ctrlName) : ButtonControl
 	NVAR order_of_waves = root:Macro_VP:No_of_LEIPS_wave
 	convert_Vbias_to_Evac_and_draw_graph(order_of_waves)
 	put_cursor_for_LEIPS_fitting()
+	// The new LEIPS vs E_vac graph is the LEIPS graph.
+	VP_LinkTabGraph(2, WinName(0, 1))
 End
 
 Function ButtonProc_forREELS_cursor(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	put_cursor_for_REELS_fitting()
+	VP_UpdateLiveHooks()
+End
+
+// ============================================================
+// Analysis panel tabs
+// ============================================================
+
+Function VP_TabProc(STRUCT WMTabControlAction &tca) : TabControl
+
+	if(tca.eventCode == 2)
+		VP_ShowPanelTab(tca.win, tca.tab)
+		string graph = VP_TabGraph(tca.tab)
+		if(tca.tab == 1)
+			NVAR/Z bias = root:Macro_VP:UPS_bias_V
+			graph = ""
+			if(NVAR_Exists(bias))
+				graph = VP_BiasGraph(bias)
+			endif
+		endif
+		if(strlen(graph))
+			DoWindow/F $graph
+		endif
+	endif
+	return 0
+End
+
+Function VP_ShowPanelTab(string win, variable tab)
+
+	string   controls
+	variable i
+	if(tab < 0 || tab > 4 || numtype(tab))
+		tab = 0
+	endif
+	// Hide the other tabs first: hiding erases a control's area, which would
+	// otherwise clip the edges of overlapping controls shown earlier.
+	for(i = 0; i < 5; i += 1)
+		controls = ControlNameList(win, ";", "t" + num2str(i) + "_*")
+		if(i != tab && ItemsInList(controls))
+			ModifyControlList controls, win=$win, disable=1
+		endif
+	endfor
+	controls = ControlNameList(win, ";", "t" + num2str(tab) + "_*")
+	if(ItemsInList(controls))
+		ModifyControlList controls, win=$win, disable=0
+	endif
+	TabControl vp_tabs, win=$win, value=tab
+	variable/G root:Macro_VP:VP_panel_tab = tab
+	if(tab == 1)
+		VP_RefreshBiasTabs(win)
+	elseif(tab == 3)
+		VP_RefreshUPSLEIPSControls(win)
+	endif
+	VP_SyncTabGraphPopups(win)
+	VP_UpdateLiveHooks()
+	VP_DrawTabGuides(win, tab)
+End
+
+// Downward flow arrow, as in the v8.3.8 panel.
+Function VP_DrawArrow(string win, variable x, variable y1, variable y2)
+
+	SetDrawEnv/W=$win linethick=2, arrow=1, arrowfat=0.8
+	DrawLine/W=$win x, y1, x, y2
+End
+
+Function VP_DrawLabel(string win, variable x, variable y, string text, variable right)
+
+	SetDrawEnv/W=$win fsize=11, textxjust=SelectNumber(right, 0, 2)
+	DrawText/W=$win x, y, text
+End
+
+// Two results joined by a bar, then one arrow down to the next step.
+Function VP_DrawJoin(string win, variable xLeft, variable xRight, variable y, variable yEnd)
+
+	SetDrawEnv/W=$win linethick=2
+	DrawLine/W=$win xLeft, y, xRight, y
+	VP_DrawArrow(win, (xLeft + xRight) / 2, y, yEnd)
+End
+
+// One step feeding two columns: a short stem, a bar, then an arrow into each column.
+Function VP_DrawSplit(string win, variable xStem, variable yTop, variable yBar, variable xLeft, variable xRight, variable yEnd)
+
+	SetDrawEnv/W=$win linethick=2
+	DrawLine/W=$win xStem, yTop, xStem, yBar
+	SetDrawEnv/W=$win linethick=2
+	DrawLine/W=$win xLeft, yBar, xRight, yBar
+	VP_DrawArrow(win, xLeft, yBar, yEnd)
+	VP_DrawArrow(win, xRight, yBar, yEnd)
+End
+
+// Guides live on the ProgBack layer and are redrawn for the visible tab only.
+Function VP_DrawTabGuides(string win, variable tab)
+
+	SetDrawLayer/W=$win/K ProgBack
+	switch(tab)
+		case 0:
+			VP_DrawArrow(win, 116, 68, 82)
+			VP_DrawArrow(win, 116, 106, 110)
+			VP_DrawArrow(win, 116, 140, 158)
+			VP_DrawLabel(win, 18, 157, "Cursor(A, B)", 0)
+			VP_DrawArrow(win, 116, 194, 212)
+			VP_DrawLabel(win, 18, 211, "Cursor(C, D)", 0)
+			VP_DrawArrow(win, 116, 248, 266)
+			break
+		case 1:
+			VP_DrawSplit(win, 225, 180, 186, 117, 333, 204)
+			VP_DrawLabel(win, 24, 203, "Cursor(E, F)", 0)
+			VP_DrawLabel(win, 426, 203, "Cursor(A, B)", 1)
+			VP_DrawArrow(win, 117, 236, 250)
+			VP_DrawArrow(win, 333, 236, 250)
+			VP_DrawLabel(win, 24, 249, "Cursor(G, H)", 0)
+			VP_DrawLabel(win, 426, 249, "Cursor(C, D)", 1)
+			VP_DrawArrow(win, 117, 282, 296)
+			VP_DrawArrow(win, 333, 282, 296)
+			VP_DrawJoin(win, 117, 333, 312, 366)
+			break
+		case 2:
+			SetDrawEnv/W=$win linefgc=(39321, 39321, 39321), dash=3
+			DrawLine/W=$win 226, 74, 226, 414
+			VP_DrawArrow(win, 116, 148, 162)
+			VP_DrawArrow(win, 116, 189, 203)
+			VP_DrawArrow(win, 116, 255, 269)
+			VP_DrawArrow(win, 336, 158, 170)
+			VP_DrawArrow(win, 336, 194, 208)
+			VP_DrawArrow(win, 336, 236, 252)
+			VP_DrawLabel(win, 238, 250, "Cursor(A, B)", 0)
+			VP_DrawArrow(win, 336, 286, 302)
+			VP_DrawLabel(win, 238, 300, "Cursor(C, D)", 0)
+			VP_DrawArrow(win, 336, 336, 352)
+			break
+		case 3:
+			SetDrawEnv/W=$win linefgc=(39321, 39321, 39321), dash=3
+			DrawLine/W=$win 16, 266, 436, 266
+			break
+		case 4:
+			VP_DrawArrow(win, 116, 66, 80)
+			VP_DrawArrow(win, 116, 112, 126)
+			VP_DrawArrow(win, 116, 150, 154)
+			VP_DrawArrow(win, 116, 182, 198)
+			VP_DrawLabel(win, 18, 197, "Cursor(A, B)", 0)
+			VP_DrawArrow(win, 116, 230, 246)
+			VP_DrawLabel(win, 18, 245, "Cursor(C, D)", 0)
+			VP_DrawArrow(win, 116, 278, 292)
+			break
+		default:
+			break
+	endswitch
+	SetDrawLayer/W=$win UserBack
+End
+
+// ============================================================
+// Biased UPS: IP of each biased spectrum and extrapolation to 0 V
+//
+// As in v8.3.8, the VBM (cursors A-D) and the cut-off (cursors E-H) are
+// both fitted on the same biased spectrum, and
+//   IP(V_bias) = hν − (E_cut − E_VBM)
+// The bias shifts both edges equally, so it cancels in the difference.
+// Each bias is one table row and one sub-tab; its values persist while
+// other biases are analysed. IP(V_bias) is extrapolated to V_bias = 0.
+// The 0 V valence band VBM (tab ①) is kept separately for UPS-LEIPS.
+// ============================================================
+
+Constant VP_UPS_hv = 21.22
+
+Function VP_InitBiasTable()
+
+	NewDataFolder/O root:Macro_VP
+	NewDataFolder/O root:Macro_VP:UPS_bias
+	variable created = !WaveExists(root:Macro_VP:UPS_bias:Bias_V)
+	string   names   = "Bias_V;EVBM_bias;Ecut_bias;IP_bias"
+	string   path
+	variable i
+	for(i = 0; i < ItemsInList(names); i += 1)
+		path = "root:Macro_VP:UPS_bias:" + StringFromList(i, names)
+		if(!WaveExists($path))
+			Make/D/N=0 $path
+		endif
+	endfor
+	names = "EVBM_source;Ecut_source;Graph_name"
+	for(i = 0; i < ItemsInList(names); i += 1)
+		path = "root:Macro_VP:UPS_bias:" + StringFromList(i, names)
+		if(!WaveExists($path))
+			Make/T/N=0 $path
+		endif
+	endfor
+	if(created)
+		WAVE biasW = root:Macro_VP:UPS_bias:Bias_V
+		Redimension/N=3 biasW
+		biasW[0] = -5
+		biasW[1] = -7
+		biasW[2] = -10
+	endif
+	VP_BiasNormalize()
+End
+
+// Rows are defined by Bias_V; other columns are padded with NaN or "" or cut to match.
+Function VP_BiasNormalize()
+
+	WAVE     biasW = root:Macro_VP:UPS_bias:Bias_V
+	string   names = "EVBM_bias;Ecut_bias;IP_bias"
+	variable n     = numpnts(biasW)
+	variable i, old
+	for(i = 0; i < ItemsInList(names); i += 1)
+		WAVE column = $("root:Macro_VP:UPS_bias:" + StringFromList(i, names))
+		old = numpnts(column)
+		if(old != n)
+			Redimension/N=(n) column
+			if(n > old)
+				column[old, n - 1] = NaN
+			endif
+		endif
+	endfor
+	names = "EVBM_source;Ecut_source;Graph_name"
+	for(i = 0; i < ItemsInList(names); i += 1)
+		WAVE/T text = $("root:Macro_VP:UPS_bias:" + StringFromList(i, names))
+		if(numpnts(text) != n)
+			Redimension/N=(n) text
+		endif
+	endfor
+End
+
+// Biases nearest to 0 V come first, matching the sub-tab order.
+Function VP_SortBiasTable()
+
+	WAVE   biasW  = root:Macro_VP:UPS_bias:Bias_V
+	WAVE   vbmW   = root:Macro_VP:UPS_bias:EVBM_bias
+	WAVE   ecutW  = root:Macro_VP:UPS_bias:Ecut_bias
+	WAVE   ipW    = root:Macro_VP:UPS_bias:IP_bias
+	WAVE/T vbmS   = root:Macro_VP:UPS_bias:EVBM_source
+	WAVE/T ecutS  = root:Macro_VP:UPS_bias:Ecut_source
+	WAVE/T graphs = root:Macro_VP:UPS_bias:Graph_name
+	if(numpnts(biasW) > 1)
+		Sort/R biasW, biasW, vbmW, ecutW, ipW, vbmS, ecutS, graphs
+	endif
+End
+
+// Row of a bias, or -1. With create=1 a missing bias gets an empty row.
+Function VP_BiasRow(variable bias, variable create)
+
+	if(numtype(bias))
+		return -1
+	endif
+	VP_InitBiasTable()
+	WAVE     biasW = root:Macro_VP:UPS_bias:Bias_V
+	variable n     = numpnts(biasW)
+	variable i
+	for(i = 0; i < n; i += 1)
+		if(abs(biasW[i] - bias) < 1e-6)
+			return i
+		endif
+	endfor
+	if(!create)
+		return -1
+	endif
+	WAVE   vbmW   = root:Macro_VP:UPS_bias:EVBM_bias
+	WAVE   ecutW  = root:Macro_VP:UPS_bias:Ecut_bias
+	WAVE   ipW    = root:Macro_VP:UPS_bias:IP_bias
+	WAVE/T vbmS   = root:Macro_VP:UPS_bias:EVBM_source
+	WAVE/T ecutS  = root:Macro_VP:UPS_bias:Ecut_source
+	WAVE/T graphs = root:Macro_VP:UPS_bias:Graph_name
+	Redimension/N=(n + 1) biasW, vbmW, ecutW, ipW, vbmS, ecutS, graphs
+	graphs[n] = ""
+	biasW[n]  = bias
+	vbmW[n]   = NaN
+	ecutW[n]  = NaN
+	ipW[n]    = NaN
+	vbmS[n]   = ""
+	ecutS[n]  = ""
+	VP_SortBiasTable()
+	return VP_BiasRow(bias, 0)
+End
+
+Function VP_VBM0Ready()
+
+	NVAR/Z vbm0  = root:Macro_VP:VBM_0V
+	NVAR/Z valid = root:Macro_VP:VP_VBM0_valid
+	return NVAR_Exists(vbm0) && NVAR_Exists(valid) && valid == 1 && numtype(vbm0) == 0
+End
+
+Function VP_InvalidateIP0()
+
+	variable/G root:Macro_VP:IP0_UPS       = NaN
+	variable/G root:Macro_VP:IP0_UPS_sigma = NaN
+	variable/G root:Macro_VP:IP0_UPS_slope = NaN
+	variable/G root:Macro_VP:VP_IP0_valid  = 0
+End
+
+// IP needs both edges, fitted on one spectrum. Empty sources (typed values) are accepted.
+Function VP_UpdateBiasIP()
+
+	VP_InitBiasTable()
+	WAVE   vbm   = root:Macro_VP:UPS_bias:EVBM_bias
+	WAVE   ecut  = root:Macro_VP:UPS_bias:Ecut_bias
+	WAVE   ip    = root:Macro_VP:UPS_bias:IP_bias
+	WAVE/T vbmS  = root:Macro_VP:UPS_bias:EVBM_source
+	WAVE/T ecutS = root:Macro_VP:UPS_bias:Ecut_source
+	variable i
+	for(i = 0; i < numpnts(ip); i += 1)
+		if(numtype(vbm[i]) || numtype(ecut[i]) || cmpstr(vbmS[i], ecutS[i]) != 0)
+			ip[i] = NaN
+		else
+			ip[i] = VP_UPS_hv - (ecut[i] - vbm[i])
+		endif
+	endfor
+End
+
+// kind 1 stores the VBM, kind 2 the cut-off of the spectrum measured at this bias.
+Function VP_SetBiasEdge(variable bias, variable kind, variable value, string source)
+
+	if(numtype(bias) || numtype(value) || (kind != 1 && kind != 2))
+		return -1
+	endif
+	variable row     = VP_BiasRow(bias, 1)
+	string   column  = SelectString(kind == 1, "Ecut", "EVBM")
+	WAVE     values  = $("root:Macro_VP:UPS_bias:" + column + "_bias")
+	WAVE/T   sources = $("root:Macro_VP:UPS_bias:" + column + "_source")
+	values[row]  = value
+	sources[row] = source
+	VP_UpdateBiasIP()
+	VP_RefreshIP0()
+	VP_RefreshBiasDisplay()
+	return 0
+End
+
+Function VP_RemoveBias(variable bias)
+
+	variable row = VP_BiasRow(bias, 0)
+	if(row < 0)
+		return -1
+	endif
+	WAVE   biasW = root:Macro_VP:UPS_bias:Bias_V
+	WAVE   vbmW  = root:Macro_VP:UPS_bias:EVBM_bias
+	WAVE   ecutW = root:Macro_VP:UPS_bias:Ecut_bias
+	WAVE   ipW   = root:Macro_VP:UPS_bias:IP_bias
+	WAVE/T vbmS  = root:Macro_VP:UPS_bias:EVBM_source
+	WAVE/T ecutS = root:Macro_VP:UPS_bias:Ecut_source
+	if(numpnts(biasW) <= 1)
+		return -1
+	endif
+	WAVE/T graphs = root:Macro_VP:UPS_bias:Graph_name
+	DeletePoints row, 1, biasW, vbmW, ecutW, ipW, vbmS, ecutS, graphs
+	VP_RefreshIP0()
+	NVAR selected = root:Macro_VP:UPS_bias_V
+	if(abs(selected - bias) < 1e-6)
+		selected = biasW[min(row, numpnts(biasW) - 1)]
+	endif
+	VP_RefreshBiasDisplay()
+	return 0
+End
+
+// Keeps the bias tabs, removes every measured value.
+Function VP_ClearBiasValues()
+
+	VP_InitBiasTable()
+	WAVE   vbmW  = root:Macro_VP:UPS_bias:EVBM_bias
+	WAVE   ecutW = root:Macro_VP:UPS_bias:Ecut_bias
+	WAVE   ipW   = root:Macro_VP:UPS_bias:IP_bias
+	WAVE/T vbmS  = root:Macro_VP:UPS_bias:EVBM_source
+	WAVE/T ecutS = root:Macro_VP:UPS_bias:Ecut_source
+	if(numpnts(vbmW))
+		vbmW  = NaN
+		ecutW = NaN
+		ipW   = NaN
+		vbmS  = ""
+		ecutS = ""
+	endif
+	VP_RefreshIP0()
+	VP_RefreshBiasDisplay()
+End
+
+// Copies the selected bias row into the globals shown in the bias sub-tab.
+Function VP_RefreshBiasDisplay()
+
+	NVAR/Z   selected = root:Macro_VP:UPS_bias_V
+	variable bias     = NaN
+	if(NVAR_Exists(selected))
+		bias = selected
+	endif
+	variable   row                        = VP_BiasRow(bias, 0)
+	variable/G root:Macro_VP:UPS_sel_VBM  = NaN
+	variable/G root:Macro_VP:UPS_sel_Ecut = NaN
+	variable/G root:Macro_VP:UPS_sel_IP   = NaN
+	string/G root:Macro_VP:UPS_sel_status
+	NVAR selVBM  = root:Macro_VP:UPS_sel_VBM
+	NVAR selEcut = root:Macro_VP:UPS_sel_Ecut
+	NVAR selIP   = root:Macro_VP:UPS_sel_IP
+	SVAR status  = root:Macro_VP:UPS_sel_status
+	if(row < 0)
+		status = "Select or add a bias tab."
+		return 0
+	endif
+	WAVE   vbmW  = root:Macro_VP:UPS_bias:EVBM_bias
+	WAVE   ecutW = root:Macro_VP:UPS_bias:Ecut_bias
+	WAVE   ipW   = root:Macro_VP:UPS_bias:IP_bias
+	WAVE/T vbmS  = root:Macro_VP:UPS_bias:EVBM_source
+	WAVE/T ecutS = root:Macro_VP:UPS_bias:Ecut_source
+	selVBM  = vbmW[row]
+	selEcut = ecutW[row]
+	selIP   = ipW[row]
+	if(numtype(vbmW[row]) && numtype(ecutW[row]))
+		status = "Not analysed yet at " + num2str(bias) + " V."
+	elseif(numtype(vbmW[row]) || numtype(ecutW[row]))
+		status = "Spectrum: " + ParseFilePath(0, vbmS[row] + ecutS[row], ":", 1, 0) + "  (one edge missing)"
+	elseif(cmpstr(vbmS[row], ecutS[row]) != 0)
+		status = "VBM and cut-off come from different spectra. Recalculate one of them."
+	else
+		status = "Spectrum: " + ParseFilePath(0, ecutS[row], ":", 1, 0)
+	endif
+	return 0
+End
+
+Function VP_SelectBias(variable bias)
+
+	variable/G root:Macro_VP:UPS_bias_V = bias
+	VP_RefreshBiasDisplay()
+End
+
+// Rebuilds the bias sub-tab labels from Bias_V; the tab count is kept in userdata.
+Function VP_RefreshBiasTabs(string win)
+
+	ControlInfo/W=$win t1_biastabs
+	if(V_flag == 0)
+		return 0
+	endif
+	VP_InitBiasTable()
+	WAVE     biasW = root:Macro_VP:UPS_bias:Bias_V
+	variable n     = numpnts(biasW)
+	variable old   = str2num(GetUserData(win, "t1_biastabs", "count"))
+	variable i
+	for(i = 0; i < n; i += 1)
+		TabControl t1_biastabs, win=$win, tabLabel(i)=num2str(biasW[i]) + " V"
+	endfor
+	if(numtype(old))
+		old = 1
+	endif
+	for(i = old - 1; i >= n; i -= 1)
+		TabControl t1_biastabs, win=$win, tabLabel(i)=""
+	endfor
+	TabControl t1_biastabs, win=$win, userdata(count)=num2str(n)
+	NVAR/Z   selected = root:Macro_VP:UPS_bias_V
+	variable row      = -1
+	if(NVAR_Exists(selected))
+		row = VP_BiasRow(selected, 0)
+	endif
+	if(row < 0)
+		row = 0
+		VP_SelectBias(biasW[0])
+	else
+		VP_RefreshBiasDisplay()
+	endif
+	TabControl t1_biastabs, win=$win, value=row
+	VP_SyncBiasGraphPopup(win)
+End
+
+// ---- bias <-> spectrum graph link and live fitting on cursor moves ----
+
+// Linked graph of a bias, or "" if none or the window is gone.
+Function/S VP_BiasGraph(variable bias)
+
+	variable row = VP_BiasRow(bias, 0)
+	if(row < 0)
+		return ""
+	endif
+	WAVE/T graphs = root:Macro_VP:UPS_bias:Graph_name
+	if(WinType(graphs[row]) != 1)
+		return ""
+	endif
+	return graphs[row]
+End
+
+// Bias linked to a graph, or NaN.
+Function VP_BiasForGraph(string graph)
+
+	VP_InitBiasTable()
+	WAVE   biasW  = root:Macro_VP:UPS_bias:Bias_V
+	WAVE/T graphs = root:Macro_VP:UPS_bias:Graph_name
+	variable i
+	for(i = 0; i < numpnts(biasW); i += 1)
+		if(strlen(graph) && cmpstr(graphs[i], graph) == 0)
+			return biasW[i]
+		endif
+	endfor
+	return NaN
+End
+
+// graph = "" removes the link. A graph belongs to one bias at a time.
+Function VP_LinkBiasGraph(variable bias, string graph)
+
+	variable row = VP_BiasRow(bias, 1)
+	if(row < 0)
+		return -1
+	endif
+	WAVE/T graphs = root:Macro_VP:UPS_bias:Graph_name
+	variable i
+	for(i = 0; i < numpnts(graphs); i += 1)
+		if(i != row && strlen(graph) && cmpstr(graphs[i], graph) == 0)
+			graphs[i] = ""
+		endif
+	endfor
+	graphs[row] = graph
+	VP_UpdateLiveHooks()
+	return 0
+End
+
+// Graphs offered in the select box; the bias-dependence graphs are left out.
+Function/S VP_GraphMenuList()
+
+	string graphs = WinList("*", ";", "WIN:1")
+	graphs = RemoveFromList("VP_Ecut_vs_bias;VP_VBM_vs_bias;VP_IP_vs_bias", graphs)
+	return "(none);" + graphs
+End
+
+Function VP_SyncBiasGraphPopup(string win)
+
+	ControlInfo/W=$win t1_graph
+	if(V_flag == 0)
+		return 0
+	endif
+	NVAR/Z bias  = root:Macro_VP:UPS_bias_V
+	string graph = ""
+	if(NVAR_Exists(bias))
+		graph = VP_BiasGraph(bias)
+	endif
+	PopupMenu t1_graph, win=$win, mode=1, popvalue=SelectString(strlen(graph) > 0, "(none)", graph)
+	return 1
+End
+
+Function VP_BiasGraphPopProc(STRUCT WMPopupAction &pa) : PopupMenuControl
+
+	if(pa.eventCode != 2)
+		return 0
+	endif
+	variable bias = VP_SelectedBias()
+	if(cmpstr(pa.popStr, "(none)") == 0)
+		VP_LinkBiasGraph(bias, "")
+	else
+		VP_LinkBiasGraph(bias, pa.popStr)
+		DoWindow/F $(pa.popStr)
+	endif
+	VP_SyncBiasGraphPopup(pa.win)
+	return 0
+End
+
+// Live fitting hooks follow the toggle: on every spectrum graph when on, none when off.
+// Bias-dependence and UPS-LEIPS graphs are never fitted.
+Function VP_UpdateLiveHooks()
+
+	NVAR/Z live   = root:Macro_VP:UPS_live_fit
+	string graphs = WinList("*", ";", "WIN:1")
+	string   graph
+	variable i
+	for(i = 0; i < ItemsInList(graphs); i += 1)
+		graph = StringFromList(i, graphs)
+		if(NVAR_Exists(live) && live && VP_IsSpectrumGraph(graph))
+			SetWindow $graph, hook(VP_live)=VP_LiveFitHook
+		else
+			SetWindow $graph, hook(VP_live)=$""
+		endif
+	endfor
+End
+
+Function VP_LiveFitProc(STRUCT WMCheckboxAction &cba) : CheckBoxControl
+
+	if(cba.eventCode == 2)
+		VP_UpdateLiveHooks()
+	endif
+	return 0
+End
+
+Function VP_LiveFitHook(STRUCT WMWinHookStruct &s)
+
+	if(s.eventCode == 7) // cursormoved
+		VP_LiveFit(s.winName, s.cursorName)
+	endif
+	return 0
+End
+
+// Graph linked to tab ① (VB), ③ (LEIPS) or REELS; tab ② links per bias instead.
+Function/S VP_TabGraphKey(variable tab)
+
+	switch(tab)
+		case 0:
+			return "VB_graph"
+		case 2:
+			return "LEIPS_graph"
+		case 4:
+			return "REELS_graph"
+		default:
+			return ""
+	endswitch
+End
+
+Function/S VP_TabGraph(variable tab)
+
+	string key = VP_TabGraphKey(tab)
+	if(strlen(key) == 0)
+		return ""
+	endif
+	SVAR/Z graph = $("root:Macro_VP:" + key)
+	if(!SVAR_Exists(graph) || WinType(graph) != 1)
+		return ""
+	endif
+	return graph
+End
+
+Function VP_LinkTabGraph(variable tab, string graph)
+
+	string key = VP_TabGraphKey(tab)
+	if(strlen(key) == 0)
+		return -1
+	endif
+	string/G $("root:Macro_VP:" + key) = graph
+	VP_UpdateUPSLEIPSSteps()
+	VP_UpdateLiveHooks()
+	VP_RefreshAnalysisPanels()
+	return 0
+End
+
+// Links the top graph to a tab that has no graph yet (after Calc or a new plot).
+Function VP_LinkTopGraphIfNone(variable tab)
+
+	if(strlen(VP_TabGraph(tab)) == 0 && strlen(WinName(0, 1)))
+		VP_LinkTabGraph(tab, WinName(0, 1))
+	endif
+End
+
+Function VP_SyncTabGraphPopups(string win)
+
+	string controls = "t0_graph;t2_graph;t4_graph"
+	string control, graph
+	variable i
+	for(i = 0; i < ItemsInList(controls); i += 1)
+		control = StringFromList(i, controls)
+		ControlInfo/W=$win $control
+		if(V_flag != 0)
+			graph = VP_TabGraph(str2num(control[1]))
+			PopupMenu $control, win=$win, mode=1, popvalue=SelectString(strlen(graph) > 0, "(none)", graph)
+		endif
+	endfor
+	VP_SyncBiasGraphPopup(win)
+	VP_UpdateUPSLEIPSSteps()
+End
+
+// Tab ④ shows the linked VB and LEIPS graphs, or asks for clicks without links.
+Function VP_UpdateUPSLEIPSSteps()
+
+	string vb    = VP_TabGraph(0)
+	string leips = VP_TabGraph(2)
+	if(strlen(vb) && strlen(leips))
+		string/G root:Macro_VP:UL_step1 = "VB graph: " + vb
+		string/G root:Macro_VP:UL_step2 = "LEIPS graph: " + leips
+	else
+		// Without both links the graph is made from the last two clicked graphs.
+		string/G root:Macro_VP:UL_step1 = "VB graph: not linked (click it first)"
+		string/G root:Macro_VP:UL_step2 = "LEIPS graph: not linked (click it second)"
+	endif
+End
+
+Function VP_TabGraphPopProc(STRUCT WMPopupAction &pa) : PopupMenuControl
+
+	if(pa.eventCode != 2)
+		return 0
+	endif
+	// A structure string member cannot be indexed directly; copy it first.
+	string   control = pa.ctrlName
+	variable tab     = str2num(control[1])
+	if(cmpstr(pa.popStr, "(none)") == 0)
+		VP_LinkTabGraph(tab, "")
+	else
+		VP_LinkTabGraph(tab, pa.popStr)
+		DoWindow/F $(pa.popStr)
+	endif
+	VP_SyncTabGraphPopups(pa.win)
+	return 0
+End
+
+// Buttons of the analysis panel that act on a spectrum graph. Only these bring the
+// graph linked to their tab (or to the selected bias) to the front first, so the
+// fit does not depend on which graph was clicked last. Controls of older saved
+// panels and the LEET column of tab ③ keep acting on the top graph.
+StrConstant VP_LINKED_CONTROLS = "t0_cursor;t0_edge;t0_bg;t0_calc;t0_copy;t1_cursor;t1_edge;t1_cutedge;t1_bg;t1_cutbg;t1_vbmcalc;t1_cutcalc;t1_calc;t1_copy;t2_cursor;t2_cbm;t2_bg;t2_calc;t4_cursor;t4_edge;t4_bg;t4_calc"
+
+Function/S VP_LinkedGraphForControl(string ctrlName)
+
+	if(WhichListItem(ctrlName, VP_LINKED_CONTROLS) < 0)
+		return ""
+	endif
+	variable tab = str2num(ctrlName[1])
+	if(tab == 1)
+		NVAR/Z bias = root:Macro_VP:UPS_bias_V
+		if(!NVAR_Exists(bias))
+			return ""
+		endif
+		return VP_BiasGraph(bias)
+	endif
+	return VP_TabGraph(tab)
+End
+
+// Without a linked graph nothing changes and the top graph is used as before.
+Function VP_FocusLinkedGraph(string ctrlName)
+
+	string graph = VP_LinkedGraphForControl(ctrlName)
+	if(strlen(graph) == 0)
+		return 0
+	endif
+	if(cmpstr(WinName(0, 1), graph) != 0)
+		DoWindow/F $graph
+	endif
+	return 1
+End
+
+Function VP_IsSpectrumGraph(string graph)
+
+	if(WhichListItem(graph, "VP_Ecut_vs_bias;VP_VBM_vs_bias;VP_IP_vs_bias") >= 0)
+		return 0
+	endif
+	return cmpstr(GetUserData(graph, "", "VP_UPSLEIPS"), "1") != 0
+End
+
+// Refits the pair of the moved cursor and recalculates the result of the open tab:
+// ① 0 V VBM, ② VBM / cut-off / IP of the bias, ③ EA, REELS band gap.
+// Incomplete states (a missing cursor or background) are skipped without dialogs.
+Function VP_LiveFit(string graph, string cursorName)
+
+	NVAR/Z live = root:Macro_VP:UPS_live_fit
+	if(!NVAR_Exists(live) || !live || cmpstr(WinName(0, 1), graph) != 0)
+		return 0
+	endif
+	variable pair = floor(WhichListItem(cursorName, "A;B;C;D;E;F;G;H") / 2)
+	variable tab  = NumVarOrDefault("root:Macro_VP:VP_panel_tab", 1)
+	if(pair < 0 || (tab != 1 && pair > 1) || tab == 3)
+		return 0
+	endif
+	string linked = VP_TabGraph(tab)
+	if(tab == 2)
+		// LEET graph: A/B bracket the LEET(der) peak, which takes the Gaussian fit.
+		if(VP_IsLEETGraph(graph))
+			return VP_LiveFitLEETPeak(pair)
+		endif
+		// Linear CBM edge and background only on the LEIPS vs E_vac graph.
+		if(cmpstr(linked, graph) != 0 && cmpstr(GetUserData(graph, "", "VP_role"), "LEIPS") != 0)
+			return 0
+		endif
+	elseif(tab != 1 && strlen(linked) && cmpstr(linked, graph) != 0)
+		return 0
+	endif
+	variable bias = NaN
+	if(tab == 1)
+		bias = VP_BiasForGraph(graph)
+		if(numtype(bias))
+			NVAR/Z selected = root:Macro_VP:UPS_bias_V
+			if(!NVAR_Exists(selected) || VP_BiasRow(selected, 0) < 0)
+				return 0
+			endif
+			bias = selected
+		endif
+	endif
+	// Incomplete states are skipped before any call that would show an Abort dialog:
+	// a caught Abort still displays its message (e.g. while Put cursors places A-H).
+	if(!VP_LiveCanFit(pair))
+		return 0
+	endif
+	variable calcKind = 1
+	switch(tab)
+		case 1:
+			calcKind = SelectNumber(pair <= 1, 2, 1)
+			break
+		case 2:
+			calcKind = 3
+			break
+		case 4:
+			calcKind = 4
+			break
+		default:
+			calcKind = 1
+			break
+	endswitch
+	variable status = 0
+	try
+		if(tab == 4)
+			fit_UPS_base("", "", pair + 1, label = "REELS"); AbortOnRTE
+		else
+			fit_UPS_base("", "", pair + 1); AbortOnRTE
+		endif
+		if(VP_LiveCanCalc(calcKind))
+			switch(tab)
+				case 0: // VB at 0 V
+					VP_CalcVBM0(quiet = 1); AbortOnRTE
+					break
+				case 1: // biased UPS
+					VP_CalcBiasEdgeFor(bias, calcKind, 1); AbortOnRTE
+					break
+				default: // LEIPS EA, REELS band gap
+					calc_VBM_or_Ecutoff_or_EA(calcKind, quiet = 1); AbortOnRTE
+					break
+			endswitch
+			status = 1
+		endif
+	catch
+		variable error = GetRTError(1)
+	endtry
+	if(status && tab != 1 && strlen(linked) == 0)
+		VP_LinkTabGraph(tab, graph)
+	endif
+	if(tab == 1)
+		VP_LabelBiasIP(graph, bias)
+		variable/G root:Macro_VP:UPS_bias_V = bias
+		VP_RefreshBiasDisplay()
+		VP_RefreshAnalysisPanels()
+	endif
+	return status
+End
+
+// The combined LEET graph, or any graph whose cursor A sits on a LEET derivative.
+Function VP_IsLEETGraph(string graph)
+
+	if(cmpstr(GetUserData(graph, "", "VP_role"), "LEET") == 0)
+		return 1
+	endif
+	WAVE/Z onA = CsrWaveRef(A, graph)
+	return WaveExists(onA) && StringMatch(NameOfWave(onA), "*_der_*")
+End
+
+// Gaussian LEET(der) peak from cursors A and B, then E_peak and E_vac.
+Function VP_LiveFitLEETPeak(variable pair)
+
+	variable p1, p2
+	if(pair != 0 || VP_ValidateCursors("A", "B", 5, p1, p2) < 0)
+		return 0
+	endif
+	variable status = 0
+	try
+		status = (fitgauss_forEvac_VP(quiet = 1) == 0); AbortOnRTE
+	catch
+		variable error = GetRTError(1)
+	endtry
+	return status
+End
+
+// The pair of the moved cursor can be fitted: both cursors on one measured trace.
+Function VP_LiveCanFit(variable pair)
+
+	string first  = StringFromList(pair, "A;C;E;G")
+	string second = StringFromList(pair, "B;D;F;H")
+	variable p1, p2
+	if(VP_ValidateCursors(first, second, 3, p1, p2) < 0)
+		return 0
+	endif
+	WAVE/Z source = CsrWaveRef($first)
+	return WaveExists(source) && cmpstr(StringByKey("VP_output", note(source), "=", ";"), "fit_curve") != 0
+End
+
+// Same checks as calc_VBM_or_Ecutoff_or_EA(kind) makes before it would abort:
+// edge and background of the cursor source, one X source, and an intersection.
+Function VP_LiveCanCalc(variable kind)
+
+	WAVE/Z source = VP_ResultSource(kind)
+	if(!WaveExists(source))
+		return 0
+	endif
+	DFREF    folder   = GetWavesDataFolderDFR(source)
+	string   suffix   = SelectString(kind == 2, "VBM", "Ecut")
+	WAVE/Z   edge     = folder:$("coef_edge_" + suffix)
+	WAVE/Z   bg       = folder:$("coef_BG_" + suffix)
+	variable edgeKind = SelectNumber(kind == 2, 1, 3)
+	variable bgKind   = SelectNumber(kind == 2, 2, 4)
+	if(!VP_CoefMatches(edge, source, edgeKind) || !VP_CoefMatches(bg, source, bgKind))
+		return 0
+	endif
+	if(cmpstr(StringByKey("VP_xsource", note(edge), "=", ";"), StringByKey("VP_xsource", note(bg), "=", ";")) != 0)
+		return 0
+	endif
+	return numtype(VP_Intersection(edge, bg)) == 0
+End
+
+// Bias tabs of every open analysis panel follow the selected bias.
+Function VP_RefreshAnalysisPanels()
+
+	string panels = WinList("*", ";", "WIN:64")
+	string   panel
+	variable i
+	for(i = 0; i < ItemsInList(panels); i += 1)
+		panel = StringFromList(i, panels)
+		ControlInfo/W=$panel t1_biastabs
+		if(V_flag != 0)
+			VP_RefreshBiasTabs(panel)
+			VP_SyncTabGraphPopups(panel)
+		endif
+	endfor
+End
+
+Function VP_BiasTabProc(STRUCT WMTabControlAction &tca) : TabControl
+
+	if(tca.eventCode == 2)
+		WAVE biasW = root:Macro_VP:UPS_bias:Bias_V
+		if(tca.tab < numpnts(biasW))
+			VP_SelectBias(biasW[tca.tab])
+			string graph = VP_BiasGraph(biasW[tca.tab])
+			if(strlen(graph))
+				DoWindow/F $graph
+			endif
+			VP_SyncBiasGraphPopup(tca.win)
+		endif
+	endif
+	return 0
+End
+
+// Ordinary least squares on finite pairs.
+// result = {intercept, slope, sigma(intercept), points, sigma(slope)}
+// 1 point: its value, no slope. 2 points: the line through them, no sigma.
+// Equal biases give their mean without a slope.
+Function VP_LinearExtrapolate(WAVE sourceY, WAVE sourceX, WAVE result)
+
+	Redimension/D/N=5 result
+	result = NaN
+	Make/FREE/D/N=0 fitY, fitX
+	variable n = VP_FinitePairs(sourceY, sourceX, fitY, fitX)
+	result[3] = n
+	if(n < 1)
+		return -1
+	endif
+	variable meanX = mean(fitX)
+	variable meanY = mean(fitY)
+	Make/FREE/D/N=(n) work = (fitX[p] - meanX)^2
+	variable sxx = sum(work)
+	if(n == 1 || sxx <= (1e-12 * n * max(1, meanX^2)))
+		result[0] = meanY
+		return 0
+	endif
+	work = (fitX[p] - meanX) * (fitY[p] - meanY)
+	variable slope     = sum(work) / sxx
+	variable intercept = meanY - slope * meanX
+	result[0] = intercept
+	result[1] = slope
+	if(n > 2)
+		work = (fitY[p] - (intercept + slope * fitX[p]))^2
+		variable variance = sum(work) / (n - 2)
+		result[2] = sqrt(variance * (1 / n + meanX^2 / sxx))
+		result[4] = sqrt(variance / sxx)
+	endif
+	return 0
+End
+
+// draw=0 recomputes without touching windows, so the graph order used by
+// the UPS-LEIPS graph is preserved.
+// Recomputes IP(0 V) from the bias table without drawing; NaN when no bias has an IP.
+Function VP_RefreshIP0()
+
+	VP_InvalidateIP0()
+	VP_UpdateBiasIP()
+	WAVE biasW = root:Macro_VP:UPS_bias:Bias_V
+	WAVE ipW   = root:Macro_VP:UPS_bias:IP_bias
+	Make/O/D/N=5 root:Macro_VP:UPS_bias:IP_bias_fit_coef
+	WAVE     result = root:Macro_VP:UPS_bias:IP_bias_fit_coef
+	variable status = VP_LinearExtrapolate(ipW, biasW, result)
+	if(status == 0)
+		Note/K result, "VP_kind=IP_vs_bias;VP_hv=" + num2str(VP_UPS_hv) + ";VP_columns=intercept,slope,sigma_intercept,points,sigma_slope;"
+		variable/G root:Macro_VP:IP0_UPS       = result[0]
+		variable/G root:Macro_VP:IP0_UPS_sigma = result[2]
+		variable/G root:Macro_VP:IP0_UPS_slope = result[1]
+		variable/G root:Macro_VP:VP_IP0_valid  = 1
+	endif
+	VP_UpdateBiasGraphs()
+	VP_AutoFillUPSLEIPS()
+	return status
+End
+
+// draw=0 recomputes without touching windows, so the graph order used by
+// the UPS-LEIPS graph is preserved.
+Function VP_ExtrapolateBiasIP(variable draw)
+
+	if(VP_RefreshIP0() < 0)
+		Abort "No bias has an IP yet. Calculate the VBM and the cut-off of at least one biased spectrum."
+	endif
+	WAVE result = root:Macro_VP:UPS_bias:IP_bias_fit_coef
+	NVAR ip0    = root:Macro_VP:IP0_UPS
+	NVAR sigma  = root:Macro_VP:IP0_UPS_sigma
+	NVAR slope  = root:Macro_VP:IP0_UPS_slope
+	if(draw)
+		if(numtype(slope))
+			printf "IP(0 V) = %.3f eV  (%d point(s) at one bias: no extrapolation)\r", ip0, result[3]
+		elseif(numtype(sigma))
+			printf "IP(0 V) = %.3f eV  (line through 2 biases, slope %.4f eV/V, no σ)\r", ip0, slope
+		else
+			printf "IP(0 V) = %.3f ± %.3f eV  (linear fit of %d biases, slope %.4f eV/V)\r", ip0, sigma, result[3], slope
+		endif
+		VP_DrawBiasGraphs(result)
+	endif
+	return ip0
+End
+
+// The three bias-dependence graphs of v8.3.8: E_cut-off, E_VBM and IP vs bias.
+Function VP_DrawBiasGraphs(WAVE ipResult)
+
+	WAVE biasW = root:Macro_VP:UPS_bias:Bias_V
+	WAVE ecutW = root:Macro_VP:UPS_bias:Ecut_bias
+	WAVE vbmW  = root:Macro_VP:UPS_bias:EVBM_bias
+	WAVE ipW   = root:Macro_VP:UPS_bias:IP_bias
+	Make/FREE/D/N=5 result
+	VP_LinearExtrapolate(ecutW, biasW, result)
+	VP_DrawBiasGraph("VP_Ecut_vs_bias", ecutW, result, 1)
+	VP_LinearExtrapolate(vbmW, biasW, result)
+	VP_DrawBiasGraph("VP_VBM_vs_bias", vbmW, result, 2)
+	VP_DrawBiasGraph("VP_IP_vs_bias", ipW, ipResult, 3)
+End
+
+// kind 1 = cut-off, 2 = VBM, 3 = IP; axis ranges and markers follow make_graph_*_vs_Bias.
+Function VP_DrawBiasGraph(string graph, WAVE values, WAVE result, variable kind)
+
+	DFREF    folder  = root:Macro_VP:UPS_bias
+	WAVE     biasW   = folder:Bias_V
+	string   name    = NameOfWave(values)
+	string   fitName = "fit_" + name
+	variable xmax    = SelectNumber(kind == 1, 2, 0)
+	variable xmin    = min(-12, floor(WaveMin(biasW)) - 1)
+	Make/O/D/N=2 folder:$fitName
+	WAVE fit = folder:$fitName
+	SetScale/I x, xmin, xmax, "V", fit
+	DoWindow/K $graph
+	STRUCT Rect slot
+	VP_GraphSlot(kind, 2, slot)
+	string titles = "E_cut-off vs bias;E_VBM vs bias;IP vs bias"
+	Display/N=$graph/W=(slot.left, slot.top, slot.right, slot.bottom) values vs biasW as StringFromList(kind - 1, titles)
+	AppendToGraph fit
+	ModifyGraph margin(left)=48, margin(bottom)=42, expand=-1, gfSize=13, width=226.772
+	ModifyGraph height=170.079
+	ModifyGraph mode($name)=3, marker($name)=SelectNumber(kind == 2, 19, 16)
+	if(kind == 2)
+		ModifyGraph msize($name)=3
+	endif
+	ModifyGraph tick=2, mirror=1, nticks=10
+	Label bottom, "Applied Bias\\f02 E\\B\\f00bias\\M / V"
+	switch(kind)
+		case 1:
+			Label left, "Binding energy  of \\f02E\\B\\f00cut-off\\M / eV"
+			SetAxis left, *, 20
+			break
+		case 2:
+			Label left, "Binding energy of \\f02E\\B\\f00VBM\\M / eV"
+			SetAxis/A left
+			break
+		default:
+			Label left, "Ionization potential (IP) / eV"
+			SetAxis left, 2, 10
+			break
+	endswitch
+	SetAxis bottom, xmin, xmax
+	SVAR/Z sample = root:Macro_VP:UPS_analysis:sample_name
+	if(SVAR_Exists(sample))
+		TextBox/C/N=text_sample_name/F=0/B=1/A=LC/X=5.00/Y=40.00 sample
+	endif
+	VP_SetBiasFit(graph, values, result)
+End
+
+// Fit line and "y = ax + b eV" of an existing bias graph; the window and its axes are kept.
+Function VP_SetBiasFit(string graph, WAVE values, WAVE result)
+
+	WAVE/Z fit = $("root:Macro_VP:UPS_bias:fit_" + NameOfWave(values))
+	if(WaveExists(fit))
+		fit = numtype(result[1]) ? NaN : (result[0] + result[1] * x)
+	endif
+	if(numtype(result[1]))
+		if(strlen(AnnotationInfo(graph, "text_fit")))
+			TextBox/W=$graph/K/N=text_fit
+		endif
+		return 0
+	endif
+	string text = "y = " + num2str_for_VP(result[1], "%.3f") + "x " + SelectString(result[0] < 0, "+ ", "- ") + num2str_for_VP(abs(result[0]), "%.3f") + " eV"
+	TextBox/W=$graph/C/N=text_fit/F=0/A=MC/X=9.25/Y=-32.94 text
+	return 1
+End
+
+// Called whenever the bias table changes: open bias graphs follow without being redrawn.
+Function VP_UpdateBiasGraphs()
+
+	if(!DataFolderExists("root:Macro_VP:UPS_bias"))
+		return 0
+	endif
+	WAVE biasW = root:Macro_VP:UPS_bias:Bias_V
+	WAVE ecutW = root:Macro_VP:UPS_bias:Ecut_bias
+	WAVE vbmW  = root:Macro_VP:UPS_bias:EVBM_bias
+	WAVE ipW   = root:Macro_VP:UPS_bias:IP_bias
+	Make/FREE/D/N=5 result
+	if(WinType("VP_Ecut_vs_bias") == 1)
+		VP_LinearExtrapolate(ecutW, biasW, result)
+		VP_SetBiasFit("VP_Ecut_vs_bias", ecutW, result)
+	endif
+	if(WinType("VP_VBM_vs_bias") == 1)
+		VP_LinearExtrapolate(vbmW, biasW, result)
+		VP_SetBiasFit("VP_VBM_vs_bias", vbmW, result)
+	endif
+	if(WinType("VP_IP_vs_bias") == 1)
+		VP_LinearExtrapolate(ipW, biasW, result)
+		VP_SetBiasFit("VP_IP_vs_bias", ipW, result)
+	endif
+	return 1
+End
+
+// Sample name label of every open bias graph.
+Function VP_UpdateBiasGraphLabels()
+
+	SVAR/Z sample = root:Macro_VP:UPS_analysis:sample_name
+	if(!SVAR_Exists(sample))
+		return 0
+	endif
+	string graphs = "VP_Ecut_vs_bias;VP_VBM_vs_bias;VP_IP_vs_bias"
+	string   graph
+	variable i
+	for(i = 0; i < ItemsInList(graphs); i += 1)
+		graph = StringFromList(i, graphs)
+		if(WinType(graph) == 1)
+			TextBox/W=$graph/C/N=text_sample_name/F=0/B=1/A=LC/X=5.00/Y=40.00 sample
+		endif
+	endfor
+	return 1
+End
+
+Function VP_ShowBiasTable()
+
+	VP_UpdateBiasIP()
+	if(WinType("VP_bias_table") == 2)
+		DoWindow/F VP_bias_table
+		return 0
+	endif
+	DFREF folder = root:Macro_VP:UPS_bias
+	Edit/N=VP_bias_table/W=(5, 53, 610, 253) folder:Bias_V, folder:EVBM_bias, folder:Ecut_bias, folder:IP_bias, folder:EVBM_source, folder:Ecut_source, folder:Graph_name as "UPS bias table"
+End
+
+// Tab ①: the 0 V VBM is kept apart from the VBM of biased spectra.
+Function VP_CalcVBM0([variable quiet])
+
+	calc_VBM_or_Ecutoff_or_EA(1, quiet = !ParamIsDefault(quiet) && quiet)
+	NVAR       vbm                         = root:Macro_VP:VBM_UPS
+	SVAR       source                      = root:Macro_VP:VP_VBM_source
+	variable/G root:Macro_VP:VBM_0V        = vbm
+	variable/G root:Macro_VP:VP_VBM0_valid = 1
+	string/G   root:Macro_VP:VBM_0V_source = source
+	VP_LinkTopGraphIfNone(0)
+	VP_AutoFillUPSLEIPS()
+End
+
+Function VP_SelectedBias()
+
+	NVAR/Z bias = root:Macro_VP:UPS_bias_V
+	if(!NVAR_Exists(bias) || VP_BiasRow(bias, 0) < 0)
+		Abort "Select a bias tab first."
+	endif
+	return bias
+End
+
+// Tab ②: kind 1 = Calc VBM, kind 2 = Calc Cut-off, stored in the selected bias tab.
+Function VP_CalcBiasEdge(variable kind)
+
+	VP_CalcBiasEdgeFor(VP_SelectedBias(), kind, 0)
+End
+
+// The top graph is linked to the bias when the bias has no graph yet.
+Function VP_CalcBiasEdgeFor(variable bias, variable kind, variable quiet)
+
+	calc_VBM_or_Ecutoff_or_EA(kind, quiet = quiet)
+	NVAR value  = $("root:Macro_VP:" + SelectString(kind == 1, "Ecutoff_UPS", "VBM_UPS"))
+	SVAR source = $("root:Macro_VP:" + SelectString(kind == 1, "VP_Ecut_source", "VP_VBM_source"))
+	VP_SetBiasEdge(bias, kind, value, source)
+	if(strlen(VP_BiasGraph(bias)) == 0 && strlen(WinName(0, 1)))
+		VP_LinkBiasGraph(bias, WinName(0, 1))
+	endif
+End
+
+// E_VBM, E_cut-off, IP and V_bias labels on a spectrum graph, as calc_IP_VP draws them.
+Function VP_LabelBiasIP(string graph, variable bias)
+
+	variable row = VP_BiasRow(bias, 0)
+	if(row < 0 || WinType(graph) != 1)
+		return -1
+	endif
+	WAVE vbmW  = root:Macro_VP:UPS_bias:EVBM_bias
+	WAVE ecutW = root:Macro_VP:UPS_bias:Ecut_bias
+	WAVE ipW   = root:Macro_VP:UPS_bias:IP_bias
+	if(numtype(ipW[row]))
+		return -1
+	endif
+	TextBox/W=$graph/C/N=label_VBM/F=0/A=RC/X=4.0/Y=40.00/B=1 "\\f02E\\f00\\BVBM\\M = " + num2str(vbmW[row]) + " eV"
+	TextBox/W=$graph/C/N=label_Ecutoff/F=0/A=RC/X=4.0/Y=29/B=1 "\\f02E\\f00\\Bcut-off\\M = " + num2str(ecutW[row]) + " eV"
+	TextBox/W=$graph/C/N=label_IP/F=0/A=RC/X=4.0/Y=18.5/B=1 "IP = " + num2str(ipW[row]) + " eV"
+	TextBox/W=$graph/C/N=label_bias/F=0/A=RC/X=4.0/Y=8/B=1 "\\f02V\\f00\\Bbias\\M = " + num2str(bias) + " V"
+	return 0
+End
+
+// Tab ②: IP of the selected bias, labelled on the top graph as calc_IP_VP does.
+Function VP_CalcBiasIP()
+
+	variable bias = VP_SelectedBias()
+	variable row  = VP_BiasRow(bias, 0)
+	VP_UpdateBiasIP()
+	WAVE   vbmW  = root:Macro_VP:UPS_bias:EVBM_bias
+	WAVE   ecutW = root:Macro_VP:UPS_bias:Ecut_bias
+	WAVE   ipW   = root:Macro_VP:UPS_bias:IP_bias
+	WAVE/T vbmS  = root:Macro_VP:UPS_bias:EVBM_source
+	WAVE/T ecutS = root:Macro_VP:UPS_bias:Ecut_source
+	if(numtype(vbmW[row]) || numtype(ecutW[row]))
+		Abort "Calculate both the VBM (cursors A–D) and the cut-off (cursors E–H) in this bias tab."
+	endif
+	if(cmpstr(vbmS[row], ecutS[row]) != 0)
+		Abort "The VBM and the cut-off of this bias come from different spectra. Recalculate one of them."
+	endif
+	variable/G root:Macro_VP:VBM_UPS     = vbmW[row]
+	variable/G root:Macro_VP:Ecutoff_UPS = ecutW[row]
+	variable/G root:Macro_VP:IP_UPS      = ipW[row]
+	variable/G root:Macro_VP:VP_IP_valid = 1
+	printf "IP(%g V) = hν − (Ecutoff − EVBM) = %.2f − (%.4f − %.4f) = %.4f eV\r", bias, VP_UPS_hv, ecutW[row], vbmW[row], ipW[row]
+	if(strlen(WinName(0, 1)))
+		VP_LabelBiasIP(WinName(0, 1), bias)
+	endif
+	VP_RefreshBiasDisplay()
+	return 0
+End
+
+Function VP_FillUPSLEIPS()
+
+	if(!VP_VBM0Ready())
+		Abort "Calculate the VBM of the 0 V valence band spectrum (tab ①) first."
+	endif
+	VP_ExtrapolateBiasIP(0)
+	NVAR vbm0    = root:Macro_VP:VBM_0V
+	NVAR ip0     = root:Macro_VP:IP0_UPS
+	NVAR vbmUL   = root:Macro_VP:EF_minus_EVBM_UPSLEIPS
+	NVAR ipUL    = root:Macro_VP:IP_UPSLEIPS
+	NVAR eaUL    = root:Macro_VP:EA_UPSLEIPS
+	NVAR eaLEIPS = root:Macro_VP:EA_LEIPS
+	vbmUL = vbm0
+	ipUL  = ip0
+	NVAR/Z eaValid = root:Macro_VP:VP_EA_valid
+	if(NVAR_Exists(eaValid) && eaValid == 1 && numtype(eaLEIPS) == 0)
+		eaUL = eaLEIPS
+	else
+		Print "EA has not been calculated in tab ③; the EA field was left unchanged."
+	endif
+	VP_UpdateUPSLEIPSGraph()
+End
+
+Function ButtonProc_VBM0_VP(string ctrlName) : ButtonControl
+
+	VP_FocusLinkedGraph(ctrlName)
+	VP_CalcVBM0()
+End
+
+Function ButtonProc_bias_VBM_VP(string ctrlName) : ButtonControl
+
+	VP_FocusLinkedGraph(ctrlName)
+	VP_CalcBiasEdge(1)
+End
+
+Function ButtonProc_bias_cutoff_VP(string ctrlName) : ButtonControl
+
+	VP_FocusLinkedGraph(ctrlName)
+	VP_CalcBiasEdge(2)
+End
+
+Function ButtonProc_bias_IP_VP(string ctrlName) : ButtonControl
+
+	VP_FocusLinkedGraph(ctrlName)
+	VP_CalcBiasIP()
+End
+
+Function ButtonProc_add_bias_VP(STRUCT WMButtonAction &ba) : ButtonControl
+
+	if(ba.eventCode != 2)
+		return 0
+	endif
+	NVAR/Z bias = root:Macro_VP:UPS_new_bias
+	if(!NVAR_Exists(bias) || numtype(bias))
+		Abort "Enter the new bias (V) first."
+	endif
+	VP_BiasRow(bias, 1)
+	VP_SelectBias(bias)
+	VP_RefreshBiasTabs(ba.win)
+	return 0
+End
+
+Function ButtonProc_remove_bias_VP(STRUCT WMButtonAction &ba) : ButtonControl
+
+	if(ba.eventCode != 2)
+		return 0
+	endif
+	variable bias = VP_SelectedBias()
+	DoAlert 1, "Remove the " + num2str(bias) + " V tab and its values?"
+	if(V_flag != 1)
+		return 0
+	endif
+	if(VP_RemoveBias(bias) < 0)
+		Abort "At least one bias tab is needed."
+	endif
+	VP_RefreshBiasTabs(ba.win)
+	return 0
+End
+
+Function ButtonProc_bias_table_VP(string ctrlName) : ButtonControl
+
+	VP_ShowBiasTable()
+End
+
+Function ButtonProc_bias_clear_VP(string ctrlName) : ButtonControl
+
+	DoAlert 1, "Clear the VBM, cut-off and IP of every bias? The bias tabs are kept."
+	if(V_flag == 1)
+		VP_ClearBiasValues()
+	endif
+End
+
+Function ButtonProc_bias_extrap_VP(string ctrlName) : ButtonControl
+
+	VP_ExtrapolateBiasIP(1)
+End
+
+Function ButtonProc_fill_UPSLEIPS_VP(string ctrlName) : ButtonControl
+
+	VP_FillUPSLEIPS()
 End
 
 // ============================================================
@@ -2173,6 +4007,41 @@ Function VP_InitAnalysis()
 	if(!WaveExists(root:Macro_VP:W_coef_Epeak_LEET_der))
 		Make/D/N=4 root:Macro_VP:W_coef_Epeak_LEET_der = NaN
 	endif
+	// Biased cut-off workflow: an unset bias or extrapolation is NaN, never 0.
+	NVAR/Z biasV = root:Macro_VP:UPS_bias_V
+	if(!NVAR_Exists(biasV))
+		variable/G root:Macro_VP:UPS_bias_V = NaN
+	endif
+	NVAR/Z ip0 = root:Macro_VP:IP0_UPS
+	if(!NVAR_Exists(ip0))
+		VP_InvalidateIP0()
+	endif
+	// The 0 V VBM for UPS-LEIPS is separate from the VBM of each biased spectrum.
+	NVAR/Z vbm0 = root:Macro_VP:VBM_0V
+	if(!NVAR_Exists(vbm0))
+		variable/G root:Macro_VP:VBM_0V        = NaN
+		variable/G root:Macro_VP:VP_VBM0_valid = 0
+	endif
+	NVAR/Z newBias = root:Macro_VP:UPS_new_bias
+	if(!NVAR_Exists(newBias))
+		variable/G root:Macro_VP:UPS_new_bias = NaN
+	endif
+	NVAR/Z live = root:Macro_VP:UPS_live_fit
+	if(!NVAR_Exists(live))
+		variable/G root:Macro_VP:UPS_live_fit = 0
+	endif
+	VP_UpdateUPSLEIPSSteps()
+	string keys = "VB_graph;LEIPS_graph;REELS_graph"
+	for(i = 0; i < ItemsInList(keys); i += 1)
+		SVAR/Z link = $("root:Macro_VP:" + StringFromList(i, keys))
+		if(!SVAR_Exists(link))
+			string/G $("root:Macro_VP:" + StringFromList(i, keys)) = ""
+		endif
+	endfor
+	VP_InitBiasTable()
+	// Creates the selected-bias globals the panel controls are bound to.
+	VP_RefreshBiasDisplay()
+	VP_InitUPSLEIPSGlobals()
 End
 
 Function VP_IPReady()
@@ -2656,6 +4525,8 @@ End
 
 // Reserve the fit suffix and numeric uniqueness suffix within Igor8's 255-byte limit.
 // Only a matching fit output may be reused; a measured source is never a destination.
+// Reuses the fit curve of this source and kind, also among base0, base1, ...;
+// otherwise returns the first free name, so repeated fits never pile up curves.
 Function/S VP_FitCurveName(WAVE source, string suffix, variable kind)
 
 	DFREF previous = GetDataFolderDFR()
@@ -2664,21 +4535,41 @@ Function/S VP_FitCurveName(WAVE source, string suffix, variable kind)
 	string   base        = CleanupName(NameOfWave(source), 0)
 	variable prefixBytes = max(1, 240 - strlen(suffix))
 	base = base[0, min(strlen(base), prefixBytes) - 1] + suffix
-	WAVE/Z   candidate = $base
-	variable reusable  = 0
-	if(WaveExists(candidate))
-		if(!WaveRefsEqual(candidate, source))
-			string provenance     = note(candidate)
-			string sourcePath     = StringByKey("VP_source", provenance, "=", ";")
-			WAVE/Z recordedSource = $sourcePath
-			if(WaveExists(recordedSource))
-				reusable = WaveRefsEqual(recordedSource, source) && cmpstr(sourcePath, GetWavesDataFolder(source, 2)) == 0 && cmpstr(StringByKey("VP_output", provenance, "=", ";"), "fit_curve") == 0 && NumberByKey("VP_curve_kind", provenance, "=", ";") == kind
+	string name     = base
+	string freeName = ""
+	variable i
+	for(i = -1; i < 10000; i += 1)
+		name = SelectString(i < 0, base + num2str(i), base)
+		WAVE/Z candidate = $name
+		if(!WaveExists(candidate))
+			if(CheckName(name, 1) == 0)
+				freeName = name
+				break
 			endif
+			continue
 		endif
-	endif
-	if(!reusable && CheckName(base, 1) != 0)
-		base = UniqueName(base, 1, 0)
+		if(VP_IsFitCurveOf(candidate, source, kind))
+			SetDataFolder previous
+			return name
+		endif
+	endfor
+	if(strlen(freeName) == 0)
+		freeName = UniqueName(base, 1, 0)
 	endif
 	SetDataFolder previous
-	return base
+	return freeName
+End
+
+Function VP_IsFitCurveOf(WAVE candidate, WAVE source, variable kind)
+
+	if(WaveRefsEqual(candidate, source))
+		return 0
+	endif
+	string provenance = note(candidate)
+	string sourcePath = StringByKey("VP_source", provenance, "=", ";")
+	WAVE/Z recorded   = $sourcePath
+	if(!WaveExists(recorded))
+		return 0
+	endif
+	return WaveRefsEqual(recorded, source) && cmpstr(sourcePath, GetWavesDataFolder(source, 2)) == 0 && cmpstr(StringByKey("VP_output", provenance, "=", ";"), "fit_curve") == 0 && NumberByKey("VP_curve_kind", provenance, "=", ";") == kind
 End
