@@ -994,7 +994,7 @@ Window UPS_analysis() : Panel
 	SetVariable t3_ea, limits={-Inf, Inf, 0.01}, value=root:Macro_VP:EA_UPSLEIPS
 	TitleBox t3_step1, pos={16.00, 172.00}, size={420.00, 22.00}, frame=0, fSize=16, fixedSize=1, variable=root:Macro_VP:UL_step1
 	TitleBox t3_step2, pos={16.00, 198.00}, size={420.00, 22.00}, frame=0, fSize=16, fixedSize=1, variable=root:Macro_VP:UL_step2
-	Button t3_create, pos={16.00, 228.00}, size={260.00, 30.00}, proc=ButtonProc_create_UPSLEIPS_VP, title="③ Create UPS-LEIPS graph", fSize=15
+	Button t3_create, pos={16.00, 228.00}, size={260.00, 30.00}, proc=ButtonProc_create_UPSLEIPS_VP, title="Create UPS-LEIPS graph", fSize=15
 	TitleBox t3_head, pos={16.00, 270.00}, frame=0, fSize=14, title="\\f01Adjust the UPS–LEIPS graph"
 	TitleBox t3_target, pos={16.00, 292.00}, size={290.00, 18.00}, frame=0, fSize=12, fixedSize=1, variable=root:Macro_VP:UPSLEIPS_status
 	Button t3_usetop, pos={316.00, 288.00}, size={120.00, 22.00}, proc=ButtonProc_target_UPSLEIPS_VP, title="Use top graph", fSize=12
@@ -2975,17 +2975,18 @@ Function VP_SyncTabGraphPopups(string win)
 	VP_UpdateUPSLEIPSSteps()
 End
 
-// Steps ① and ② of tab ④ show the linked graphs, or ask for clicks without links.
+// Tab ④ shows the linked VB and LEIPS graphs, or asks for clicks without links.
 Function VP_UpdateUPSLEIPSSteps()
 
 	string vb    = VP_TabGraph(0)
 	string leips = VP_TabGraph(2)
 	if(strlen(vb) && strlen(leips))
-		string/G root:Macro_VP:UL_step1 = "① VB graph: " + vb + " (tab ①)"
-		string/G root:Macro_VP:UL_step2 = "② LEIPS graph: " + leips + " (tab ③)"
+		string/G root:Macro_VP:UL_step1 = "VB graph: " + vb
+		string/G root:Macro_VP:UL_step2 = "LEIPS graph: " + leips
 	else
-		string/G root:Macro_VP:UL_step1 = "① Click the VB graph"
-		string/G root:Macro_VP:UL_step2 = "② Click the LEIPS vs. Evac graph"
+		// Without both links the graph is made from the last two clicked graphs.
+		string/G root:Macro_VP:UL_step1 = "VB graph: not linked (click it first)"
+		string/G root:Macro_VP:UL_step2 = "LEIPS graph: not linked (click it second)"
 	endif
 End
 

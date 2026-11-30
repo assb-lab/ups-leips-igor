@@ -306,7 +306,7 @@ Function VPT_PanelSettings()
 	VPT_AssertBelow("t3_step1", "t3_step2", "step ① above step ②")
 	VPT_AssertBelow("t3_step2", "t3_create", "step ② above the ③ button")
 	ControlInfo/W=VPT_AnalysisPanel t3_create
-	VPT_Assert(V_Width < 420 && strsearch(S_recreation, "③", 0) >= 0, "③ button is not full width")
+	VPT_Assert(V_Width < 420 && strsearch(S_recreation, "③", 0) < 0, "Create button is not full width and has no step number")
 	DrawAction/W=VPT_AnalysisPanel/L=ProgBack commands
 	VPT_Assert(strsearch(S_recreation, "arrow", 0) >= 0 && strsearch(S_recreation, "Cursor(G, H)", 0) >= 0, "bias tab draws flow arrows and cursor labels")
 	VP_ShowPanelTab("VPT_AnalysisPanel", 3)
@@ -778,7 +778,7 @@ Function VPT_UPSLEIPSGraph()
 	DoWindow/K $linkedGraph
 	VP_LinkTabGraph(0, "")
 	VP_LinkTabGraph(2, "")
-	VPT_Assert(strsearch(step1, "Click", 0) >= 0, "steps ask for clicks again without links")
+	VPT_Assert(strsearch(step1, "click", 0) >= 0, "lines ask for clicks again without links")
 	DoWindow/K $graph
 	DoWindow/K VPT_LEIPSGraph
 	DoWindow/K VPT_VBGraph
