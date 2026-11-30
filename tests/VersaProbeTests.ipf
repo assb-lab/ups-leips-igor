@@ -822,8 +822,14 @@ Function VPT_LiveFit()
 	VP_UpdateLiveHooks()
 	GetWindow VPT_LiveGraph, hook(VP_live)
 	VPT_Assert(strsearch(S_value, "VP_LiveFitHook", 0) >= 0, "live fit hook installed on the linked graph")
+	// Put cursors places A-H one at a time; half-placed pairs must not reach an Abort.
+	Cursor/K B
+	VPT_Assert(!VP_LiveCanFit(0) && VP_LiveFit("VPT_LiveGraph", "A") == 0, "a pair with one cursor is skipped before fitting")
+	Cursor/P B, liveY, 2
+	VPT_Assert(VP_LiveCanFit(0) && !VP_LiveCanCalc(1), "no background yet: fit allowed, calculation skipped")
 	VPT_Assert(VP_LiveFit("VPT_LiveGraph", "A") == 0, "VBM edge alone is an incomplete state, skipped quietly")
 	VPT_Assert(VP_LiveFit("VPT_LiveGraph", "C") == 1, "moving C refits the background and calculates the VBM")
+	VPT_Assert(VP_LiveCanCalc(1), "edge and background of one source allow the calculation")
 	VPT_Assert(VP_LiveFit("VPT_LiveGraph", "E") == 0, "cut-off edge alone is skipped quietly")
 	VPT_Assert(VP_LiveFit("VPT_LiveGraph", "H") == 1, "moving H refits the background and calculates the cut-off")
 	WAVE     vbmW  = root:Macro_VP:UPS_bias:EVBM_bias

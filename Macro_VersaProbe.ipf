@@ -2988,47 +2988,107 @@ Function VP_LiveFit(string graph, string cursorName)
 	if(tab != 1 && strlen(linked) && cmpstr(linked, graph) != 0)
 		return 0
 	endif
-	variable bias   = NaN
+	variable bias = NaN
+	if(tab == 1)
+		bias = VP_BiasForGraph(graph)
+		if(numtype(bias))
+			NVAR/Z selected = root:Macro_VP:UPS_bias_V
+			if(!NVAR_Exists(selected) || VP_BiasRow(selected, 0) < 0)
+				return 0
+			endif
+			bias = selected
+		endif
+	endif
+	// Incomplete states are skipped before any call that would show an Abort dialog:
+	// a caught Abort still displays its message (e.g. while Put cursors places A-H).
+	if(!VP_LiveCanFit(pair))
+		return 0
+	endif
+	variable calcKind = 1
+	switch(tab)
+		case 1:
+			calcKind = SelectNumber(pair <= 1, 2, 1)
+			break
+		case 2:
+			calcKind = 3
+			break
+		case 4:
+			calcKind = 4
+			break
+		default:
+			calcKind = 1
+			break
+	endswitch
 	variable status = 0
 	try
-		switch(tab)
-			case 0: // VB at 0 V
-				fit_UPS_base("", "", pair + 1); AbortOnRTE
-				VP_CalcVBM0(quiet = 1); AbortOnRTE
-				break
-			case 1: // biased UPS
-				bias = VP_BiasForGraph(graph)
-				if(numtype(bias))
-					bias = VP_SelectedBias()
-				endif
-				fit_UPS_base("", "", pair + 1); AbortOnRTE
-				VP_CalcBiasEdgeFor(bias, SelectNumber(pair <= 1, 2, 1), 1); AbortOnRTE
-				break
-			case 2: // LEIPS: CBM edge and background give EA
-				fit_UPS_base("", "", pair + 1); AbortOnRTE
-				calc_VBM_or_Ecutoff_or_EA(3, quiet = 1); AbortOnRTE
-				break
-			case 4: // REELS: onset and background give Eg
-				fit_UPS_base("", "", pair + 1, label = "REELS"); AbortOnRTE
-				calc_VBM_or_Ecutoff_or_EA(4, quiet = 1); AbortOnRTE
-				break
-			default:
-				break
-		endswitch
-		status = 1
+		if(tab == 4)
+			fit_UPS_base("", "", pair + 1, label = "REELS"); AbortOnRTE
+		else
+			fit_UPS_base("", "", pair + 1); AbortOnRTE
+		endif
+		if(VP_LiveCanCalc(calcKind))
+			switch(tab)
+				case 0: // VB at 0 V
+					VP_CalcVBM0(quiet = 1); AbortOnRTE
+					break
+				case 1: // biased UPS
+					VP_CalcBiasEdgeFor(bias, calcKind, 1); AbortOnRTE
+					break
+				default: // LEIPS EA, REELS band gap
+					calc_VBM_or_Ecutoff_or_EA(calcKind, quiet = 1); AbortOnRTE
+					break
+			endswitch
+			status = 1
+		endif
 	catch
 		variable error = GetRTError(1)
 	endtry
 	if(status && tab != 1 && strlen(linked) == 0)
 		VP_LinkTabGraph(tab, graph)
 	endif
-	if(tab == 1 && numtype(bias) == 0)
+	if(tab == 1)
 		VP_LabelBiasIP(graph, bias)
 		variable/G root:Macro_VP:UPS_bias_V = bias
 		VP_RefreshBiasDisplay()
 		VP_RefreshAnalysisPanels()
 	endif
 	return status
+End
+
+// The pair of the moved cursor can be fitted: both cursors on one measured trace.
+Function VP_LiveCanFit(variable pair)
+
+	string first  = StringFromList(pair, "A;C;E;G")
+	string second = StringFromList(pair, "B;D;F;H")
+	variable p1, p2
+	if(VP_ValidateCursors(first, second, 3, p1, p2) < 0)
+		return 0
+	endif
+	WAVE/Z source = CsrWaveRef($first)
+	return WaveExists(source) && cmpstr(StringByKey("VP_output", note(source), "=", ";"), "fit_curve") != 0
+End
+
+// Same checks as calc_VBM_or_Ecutoff_or_EA(kind) makes before it would abort:
+// edge and background of the cursor source, one X source, and an intersection.
+Function VP_LiveCanCalc(variable kind)
+
+	WAVE/Z source = VP_ResultSource(kind)
+	if(!WaveExists(source))
+		return 0
+	endif
+	DFREF    folder   = GetWavesDataFolderDFR(source)
+	string   suffix   = SelectString(kind == 2, "VBM", "Ecut")
+	WAVE/Z   edge     = folder:$("coef_edge_" + suffix)
+	WAVE/Z   bg       = folder:$("coef_BG_" + suffix)
+	variable edgeKind = SelectNumber(kind == 2, 1, 3)
+	variable bgKind   = SelectNumber(kind == 2, 2, 4)
+	if(!VP_CoefMatches(edge, source, edgeKind) || !VP_CoefMatches(bg, source, bgKind))
+		return 0
+	endif
+	if(cmpstr(StringByKey("VP_xsource", note(edge), "=", ";"), StringByKey("VP_xsource", note(bg), "=", ";")) != 0)
+		return 0
+	endif
+	return numtype(VP_Intersection(edge, bg)) == 0
 End
 
 // Bias tabs of every open analysis panel follow the selected bias.
