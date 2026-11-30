@@ -720,9 +720,9 @@ End
 // Controls named t<N>_* belong to tab N; the others are always visible.
 Window UPS_analysis() : Panel
 	PauseUpdate; Silent 1 // building window...
-	NewPanel/W=(831, 349, 1305, 835) as "UPS_analysis"
+	NewPanel/W=(831, 349, 1305, 863) as "UPS_analysis"
 	ModifyPanel fixedSize=1
-	TabControl vp_tabs, pos={6.00, 6.00}, size={462.00, 408.00}, proc=VP_TabProc, fSize=12
+	TabControl vp_tabs, pos={6.00, 6.00}, size={462.00, 436.00}, proc=VP_TabProc, fSize=12
 	TabControl vp_tabs, tabLabel(0)="① VB (0 V)", tabLabel(1)="② Bias → IP", tabLabel(2)="③ LEIPS"
 	TabControl vp_tabs, tabLabel(3)="④ UPS–LEIPS", tabLabel(4)="REELS", value=0
 
@@ -732,33 +732,42 @@ Window UPS_analysis() : Panel
 	Button t0_cursor, pos={236.00, 62.00}, size={210.00, 34.00}, proc=ButtonProc_for_VB_fitting_VP, title="Put cursors A–D", fSize=14
 	Button t0_edge, pos={16.00, 108.00}, size={140.00, 40.00}, proc=ButtonProc_1_VP, title="VBM edge (A, B)", fSize=14
 	Button t0_bg, pos={166.00, 108.00}, size={140.00, 40.00}, proc=ButtonProc_2_VP, title="BG (C, D)", fSize=14
-	Button t0_calc, pos={316.00, 108.00}, size={130.00, 40.00}, proc=ButtonProc_VBM_VP, title="Calc VBM", fSize=15
+	Button t0_calc, pos={316.00, 108.00}, size={130.00, 40.00}, proc=ButtonProc_VBM0_VP, title="Calc VBM", fSize=15
 	SetVariable t0_vbm, pos={16.00, 162.00}, size={290.00, 22.00}, title="\\f02E\\f00\\BVBM\\M (0 V) / eV:", fSize=14
-	SetVariable t0_vbm, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:VBM_UPS
+	SetVariable t0_vbm, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:VBM_0V
 	Button t0_copy, pos={16.00, 196.00}, size={210.00, 26.00}, proc=ButtonProc_extract_VP, title="Copy values to clipboard", fSize=13
-	TitleBox t0_note, pos={16.00, 236.00}, frame=0, fSize=12, title="Measure without sample bias. This VBM is used for the IP"
-	TitleBox t0_note2, pos={16.00, 254.00}, frame=0, fSize=12, title="of every biased cut-off spectrum in tab ②."
+	TitleBox t0_note, pos={16.00, 236.00}, frame=0, fSize=12, title="Measure without bias. This VBM (E\\BF\\M − E\\BVBM\\M) is used for the"
+	TitleBox t0_note2, pos={16.00, 254.00}, frame=0, fSize=12, title="UPS–LEIPS graph (tab ④). Biased spectra use their own VBM (tab ②)."
 
-	// ② UPS with sample bias: cut-off, IP(V) and extrapolation to 0 V
-	TitleBox t1_title, pos={16.00, 36.00}, frame=0, fSize=14, title="\\f01Cut-off with sample bias (BE not bias-corrected)"
-	Button t1_load, pos={16.00, 62.00}, size={210.00, 34.00}, proc=ButtonProc_3_VP, title="Load UPS spectra (*.csv)", fSize=14
-	Button t1_cursor, pos={236.00, 62.00}, size={210.00, 34.00}, proc=ButtonProc_for_cutoff_cursor_VP, title="Put cursors E–H", fSize=14
-	SetVariable t1_bias, pos={16.00, 106.00}, size={250.00, 22.00}, title="Sample bias \\f02V\\f00\\Bbias\\M / V:", fSize=14
+	// ② UPS with applied bias: VBM and cut-off of the same spectrum, IP, extrapolation to 0 V
+	TitleBox t1_title, pos={16.00, 34.00}, frame=0, fSize=14, title="\\f01IP of each biased spectrum → extrapolate to 0 V"
+	Button t1_load, pos={16.00, 56.00}, size={210.00, 30.00}, proc=ButtonProc_3_VP, title="Load UPS spectra (*.csv)", fSize=14
+	Button t1_cursor, pos={236.00, 56.00}, size={210.00, 30.00}, proc=ButtonProc_for_IP_fitting_VP, title="Put cursors A–H", fSize=14
+	SetVariable t1_bias, pos={16.00, 96.00}, size={250.00, 22.00}, title="Applied bias \\f02V\\f00\\Bbias\\M / V:", fSize=14
 	SetVariable t1_bias, limits={-Inf, Inf, 1}, value=root:Macro_VP:UPS_bias_V
-	Button t1_edge, pos={16.00, 136.00}, size={140.00, 40.00}, proc=ButtonProc_1_2_VP, title="Cut-off edge (E, F)", fSize=13
-	Button t1_bg, pos={166.00, 136.00}, size={140.00, 40.00}, proc=ButtonProc_2_2_VP, title="BG (G, H)", fSize=14
-	Button t1_calc, pos={316.00, 136.00}, size={130.00, 40.00}, proc=ButtonProc_bias_cutoff_VP, title="Calc → add row", fSize=14
-	SetVariable t1_vbm, pos={16.00, 186.00}, size={290.00, 22.00}, title="\\f02E\\f00\\BVBM\\M (0 V, tab ①) / eV:", fSize=13
+	Button t1_edge, pos={16.00, 126.00}, size={140.00, 34.00}, proc=ButtonProc_1_VP, title="VBM edge (A, B)", fSize=14
+	Button t1_bg, pos={166.00, 126.00}, size={140.00, 34.00}, proc=ButtonProc_2_VP, title="BG(VBM) (C, D)", fSize=14
+	Button t1_vbmcalc, pos={316.00, 126.00}, size={130.00, 34.00}, proc=ButtonProc_VBM_VP, title="Calc VBM", fSize=15
+	Button t1_cutedge, pos={16.00, 166.00}, size={140.00, 34.00}, proc=ButtonProc_1_2_VP, title="Cut-off edge (E, F)", fSize=13
+	Button t1_cutbg, pos={166.00, 166.00}, size={140.00, 34.00}, proc=ButtonProc_2_2_VP, title="BG(Cut-off) (G, H)", fSize=13
+	Button t1_cutcalc, pos={316.00, 166.00}, size={130.00, 34.00}, proc=ButtonProc_Ecut_VP, title="Calc Cut-off", fSize=15
+	SetVariable t1_vbm, pos={16.00, 208.00}, size={140.00, 22.00}, title="\\f02E\\f00\\BVBM\\M:", fSize=13
 	SetVariable t1_vbm, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:VBM_UPS
-	Button t1_table, pos={16.00, 216.00}, size={210.00, 26.00}, proc=ButtonProc_bias_table_VP, title="Show bias table", fSize=13
-	Button t1_clear, pos={236.00, 216.00}, size={210.00, 26.00}, proc=ButtonProc_bias_clear_VP, title="Clear bias table…", fSize=13
-	Button t1_extrap, pos={16.00, 252.00}, size={430.00, 40.00}, proc=ButtonProc_bias_extrap_VP, title="Extrapolate IP → 0 V (linear fit)", fSize=15
-	SetVariable t1_ip0, pos={16.00, 302.00}, size={210.00, 22.00}, title="IP (0 V) / eV:", fSize=14
+	SetVariable t1_cut, pos={166.00, 208.00}, size={140.00, 22.00}, title="\\f02E\\f00\\Bcut-off\\M:", fSize=13
+	SetVariable t1_cut, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:Ecutoff_UPS
+	SetVariable t1_ip, pos={316.00, 208.00}, size={130.00, 22.00}, title="IP:", fSize=13
+	SetVariable t1_ip, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:IP_UPS
+	Button t1_calc, pos={16.00, 238.00}, size={430.00, 36.00}, proc=ButtonProc_bias_IP_VP, title="Calculate IP → add row to bias table", fSize=15
+	Button t1_table, pos={16.00, 284.00}, size={140.00, 26.00}, proc=ButtonProc_bias_table_VP, title="Show bias table", fSize=13
+	Button t1_copy, pos={166.00, 284.00}, size={140.00, 26.00}, proc=ButtonProc_extract_VP, title="Copy values", fSize=13
+	Button t1_clear, pos={316.00, 284.00}, size={130.00, 26.00}, proc=ButtonProc_bias_clear_VP, title="Clear table…", fSize=13
+	Button t1_extrap, pos={16.00, 320.00}, size={430.00, 34.00}, proc=ButtonProc_bias_extrap_VP, title="Extrapolate IP → 0 V (linear fit)", fSize=15
+	SetVariable t1_ip0, pos={16.00, 364.00}, size={210.00, 22.00}, title="IP (0 V) / eV:", fSize=14
 	SetVariable t1_ip0, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:IP0_UPS
-	SetVariable t1_ip0err, pos={236.00, 302.00}, size={210.00, 22.00}, title="± σ / eV:", fSize=14
+	SetVariable t1_ip0err, pos={236.00, 364.00}, size={210.00, 22.00}, title="± σ / eV:", fSize=14
 	SetVariable t1_ip0err, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:IP0_UPS_sigma
-	TitleBox t1_note, pos={16.00, 334.00}, frame=0, fSize=12, title="IP(V) = hν − [(E\\Bcut\\M − V\\Bbias\\M) − E\\BVBM\\M(0 V)],  hν = 21.22 eV"
-	TitleBox t1_note2, pos={16.00, 356.00}, frame=0, fSize=12, title="A row with the same bias is replaced. Three or more biases are needed."
+	TitleBox t1_note, pos={16.00, 394.00}, frame=0, fSize=12, title="IP = hν − (E\\Bcut-off\\M − E\\BVBM\\M),  hν = 21.22 eV  (both from this spectrum)"
+	TitleBox t1_note2, pos={16.00, 412.00}, frame=0, fSize=12, title="A row with the same bias is replaced. Three or more biases are needed."
 
 	// ③ LEET / LEIPS
 	Button t2_load, pos={16.00, 36.00}, size={430.00, 40.00}, proc=ButtonProc_LEIPS_load, title="Load LEET, LEET(der), LEIPS  (+Shift: LEIPS only)", fSize=14
@@ -802,11 +811,11 @@ Window UPS_analysis() : Panel
 	SetVariable t4_eg, format="%.3f", limits={-Inf, Inf, 0}, value=root:Macro_VP:Eg_REELS
 
 	// Always visible: sample name and graph helpers for the top graph
-	SetVariable setvar_sample_name_UPS_analysis_VP, pos={10.00, 424.00}, size={454.00, 20.00}, proc=SetVarProc_UPS_analysis_VP, title="Sample name:"
+	SetVariable setvar_sample_name_UPS_analysis_VP, pos={10.00, 452.00}, size={454.00, 20.00}, proc=SetVarProc_UPS_analysis_VP, title="Sample name:"
 	SetVariable setvar_sample_name_UPS_analysis_VP, fSize=12, limits={-Inf, Inf, 0}, value=root:Macro_VP:UPS_analysis:sample_name
-	Button button4, pos={10.00, 452.00}, size={250.00, 26.00}, proc=ButtonProc_4_VP, title="Graph style (+Shift: hide Y axis)", fSize=13
-	Button button6, pos={270.00, 452.00}, size={94.00, 26.00}, proc=ButtonProc_6_VP, title="X exp (1%)", fSize=13
-	Button button5, pos={370.00, 452.00}, size={94.00, 26.00}, proc=ButtonProc_5_VP, title="Y exp (1%)", fSize=13
+	Button button4, pos={10.00, 480.00}, size={250.00, 26.00}, proc=ButtonProc_4_VP, title="Graph style (+Shift: hide Y axis)", fSize=13
+	Button button6, pos={270.00, 480.00}, size={94.00, 26.00}, proc=ButtonProc_6_VP, title="X exp (1%)", fSize=13
+	Button button5, pos={370.00, 480.00}, size={94.00, 26.00}, proc=ButtonProc_5_VP, title="Y exp (1%)", fSize=13
 	VP_ShowPanelTab(WinName(0, 64), NumVarOrDefault("root:Macro_VP:VP_panel_tab", 0))
 EndMacro
 
@@ -1797,13 +1806,14 @@ Function VP_ShowPanelTab(string win, variable tab)
 End
 
 // ============================================================
-// Biased UPS cut-off and extrapolation of IP to 0 V
+// Biased UPS: IP of each biased spectrum and extrapolation to 0 V
 //
-// Biased spectra are exported on an uncorrected binding-energy axis:
-//   E_cut(measured) = E_cut(true) + V_bias   (V_bias < 0)
-// With the VBM from the 0 V valence band spectrum,
-//   IP(V_bias) = hν − [(E_cut − V_bias) − E_VBM(0 V)]
+// As in v8.3.8, the VBM (cursors A-D) and the cut-off (cursors E-H) are
+// both fitted on the same biased spectrum, and
+//   IP(V_bias) = hν − (E_cut − E_VBM)
+// The bias shifts both edges equally, so it cancels in the difference.
 // IP(V_bias) is fitted with a line and extrapolated to V_bias = 0.
+// The 0 V valence band VBM (tab ①) is kept separately for UPS-LEIPS.
 // ============================================================
 
 Constant VP_UPS_hv = 21.22
@@ -1812,7 +1822,7 @@ Function VP_InitBiasTable()
 
 	NewDataFolder/O root:Macro_VP
 	NewDataFolder/O root:Macro_VP:UPS_bias
-	string names = "Bias_V;Ecut_measured;Ecut_corrected;IP_bias"
+	string names = "Bias_V;EVBM_bias;Ecut_bias;IP_bias"
 	string   path
 	variable i
 	for(i = 0; i < ItemsInList(names); i += 1)
@@ -1832,7 +1842,7 @@ Function VP_BiasNormalize()
 
 	WAVE     biasW   = root:Macro_VP:UPS_bias:Bias_V
 	WAVE/T   sources = root:Macro_VP:UPS_bias:Source_path
-	string   names   = "Ecut_measured;Ecut_corrected;IP_bias"
+	string   names   = "EVBM_bias;Ecut_bias;IP_bias"
 	variable n       = numpnts(biasW)
 	variable i, old
 	for(i = 0; i < ItemsInList(names); i += 1)
@@ -1850,18 +1860,11 @@ Function VP_BiasNormalize()
 	endif
 End
 
-Function VP_VBMReady()
+Function VP_VBM0Ready()
 
-	NVAR/Z vbm = root:Macro_VP:VBM_UPS
-	if(!NVAR_Exists(vbm) || numtype(vbm))
-		return 0
-	endif
-	NVAR/Z state = root:Macro_VP:VP_state_version
-	if(!NVAR_Exists(state))
-		return 1 // legacy shared globals are deliberately accepted
-	endif
-	NVAR/Z valid = root:Macro_VP:VP_VBM_valid
-	return NVAR_Exists(valid) && valid == 1
+	NVAR/Z vbm0  = root:Macro_VP:VBM_0V
+	NVAR/Z valid = root:Macro_VP:VP_VBM0_valid
+	return NVAR_Exists(vbm0) && NVAR_Exists(valid) && valid == 1 && numtype(vbm0) == 0
 End
 
 Function VP_InvalidateIP0()
@@ -1872,37 +1875,28 @@ Function VP_InvalidateIP0()
 	variable/G root:Macro_VP:VP_IP0_valid  = 0
 End
 
-// Recompute derived columns from the measured cut-off and the current 0 V VBM.
+// Recompute IP from the table, so edited or excluded (NaN) cells propagate.
 Function VP_UpdateBiasIP()
 
 	VP_InitBiasTable()
-	WAVE biasW = root:Macro_VP:UPS_bias:Bias_V
-	WAVE ecut  = root:Macro_VP:UPS_bias:Ecut_measured
-	WAVE corr  = root:Macro_VP:UPS_bias:Ecut_corrected
-	WAVE ip    = root:Macro_VP:UPS_bias:IP_bias
-	if(numpnts(biasW) == 0)
-		return VP_VBMReady()
+	WAVE vbm  = root:Macro_VP:UPS_bias:EVBM_bias
+	WAVE ecut = root:Macro_VP:UPS_bias:Ecut_bias
+	WAVE ip   = root:Macro_VP:UPS_bias:IP_bias
+	if(numpnts(ip))
+		ip = VP_UPS_hv - (ecut[p] - vbm[p])
 	endif
-	corr = ecut[p] - biasW[p]
-	if(!VP_VBMReady())
-		ip = NaN
-		return 0
-	endif
-	NVAR vbm = root:Macro_VP:VBM_UPS
-	ip = VP_UPS_hv - (corr[p] - vbm)
-	return 1
 End
 
 // Adds a row, or replaces the row measured at the same bias; rows stay sorted by bias.
-Function VP_AddBiasPoint(variable bias, variable ecut, string source)
+Function VP_AddBiasPoint(variable bias, variable vbm, variable ecut, string source)
 
-	if(numtype(bias) || numtype(ecut))
+	if(numtype(bias) || numtype(vbm) || numtype(ecut))
 		return -1
 	endif
 	VP_InitBiasTable()
 	WAVE     biasW   = root:Macro_VP:UPS_bias:Bias_V
-	WAVE     ecutW   = root:Macro_VP:UPS_bias:Ecut_measured
-	WAVE     corrW   = root:Macro_VP:UPS_bias:Ecut_corrected
+	WAVE     vbmW    = root:Macro_VP:UPS_bias:EVBM_bias
+	WAVE     ecutW   = root:Macro_VP:UPS_bias:Ecut_bias
 	WAVE     ipW     = root:Macro_VP:UPS_bias:IP_bias
 	WAVE/T   sources = root:Macro_VP:UPS_bias:Source_path
 	variable n       = numpnts(biasW)
@@ -1916,12 +1910,13 @@ Function VP_AddBiasPoint(variable bias, variable ecut, string source)
 	endfor
 	if(row < 0)
 		row = n
-		Redimension/N=(n + 1) biasW, ecutW, corrW, ipW, sources
+		Redimension/N=(n + 1) biasW, vbmW, ecutW, ipW, sources
 	endif
 	biasW[row]   = bias
+	vbmW[row]    = vbm
 	ecutW[row]   = ecut
 	sources[row] = source
-	Sort biasW, biasW, ecutW, corrW, ipW, sources
+	Sort biasW, biasW, vbmW, ecutW, ipW, sources
 	VP_UpdateBiasIP()
 	VP_InvalidateIP0()
 	return 0
@@ -1931,11 +1926,11 @@ Function VP_ClearBiasTable()
 
 	VP_InitBiasTable()
 	WAVE   biasW   = root:Macro_VP:UPS_bias:Bias_V
-	WAVE   ecutW   = root:Macro_VP:UPS_bias:Ecut_measured
-	WAVE   corrW   = root:Macro_VP:UPS_bias:Ecut_corrected
+	WAVE   vbmW    = root:Macro_VP:UPS_bias:EVBM_bias
+	WAVE   ecutW   = root:Macro_VP:UPS_bias:Ecut_bias
 	WAVE   ipW     = root:Macro_VP:UPS_bias:IP_bias
 	WAVE/T sources = root:Macro_VP:UPS_bias:Source_path
-	Redimension/N=0 biasW, ecutW, corrW, ipW, sources
+	Redimension/N=0 biasW, vbmW, ecutW, ipW, sources
 	VP_InvalidateIP0()
 End
 
@@ -1975,18 +1970,15 @@ End
 Function VP_ExtrapolateBiasIP(variable draw)
 
 	VP_InvalidateIP0()
-	if(!VP_UpdateBiasIP())
-		Abort "Calculate the VBM of the 0 V valence band spectrum (tab ①) before extrapolating IP."
-	endif
+	VP_UpdateBiasIP()
 	WAVE biasW = root:Macro_VP:UPS_bias:Bias_V
 	WAVE ipW   = root:Macro_VP:UPS_bias:IP_bias
 	Make/O/D/N=5 root:Macro_VP:UPS_bias:IP_bias_fit_coef
 	WAVE result = root:Macro_VP:UPS_bias:IP_bias_fit_coef
 	if(VP_LinearExtrapolate(ipW, biasW, result) < 0)
-		Abort "At least three rows with distinct finite bias and cut-off values are required."
+		Abort "At least three rows with distinct finite bias and IP values are required."
 	endif
-	NVAR vbm = root:Macro_VP:VBM_UPS
-	Note/K result, "VP_kind=IP_vs_bias;VP_VBM=" + num2str(vbm) + ";VP_hv=" + num2str(VP_UPS_hv) + ";VP_columns=intercept,slope,sigma_intercept,points,sigma_slope;"
+	Note/K result, "VP_kind=IP_vs_bias;VP_hv=" + num2str(VP_UPS_hv) + ";VP_columns=intercept,slope,sigma_intercept,points,sigma_slope;"
 	NVAR ip0   = root:Macro_VP:IP0_UPS
 	NVAR sigma = root:Macro_VP:IP0_UPS_sigma
 	NVAR slope = root:Macro_VP:IP0_UPS_slope
@@ -1996,10 +1988,7 @@ Function VP_ExtrapolateBiasIP(variable draw)
 	slope = result[1]
 	valid = 1
 	if(draw)
-		printf "IP(0 V) = %.3f ± %.3f eV  (linear fit of %d biases, slope %.4f eV/V, E_VBM(0 V) = %.3f eV)\r", ip0, sigma, result[3], slope, vbm
-		if(abs(slope) > 0.5)
-			Print "Warning: IP changes by about 1 eV per volt. Check that the biased spectra are not already bias-corrected."
-		endif
+		printf "IP(0 V) = %.3f ± %.3f eV  (linear fit of %d biases, slope %.4f eV/V)\r", ip0, sigma, result[3], slope
 		VP_DrawBiasIPGraph(result)
 	endif
 	return ip0
@@ -2035,13 +2024,13 @@ Function VP_DrawBiasIPGraph(WAVE result)
 	ErrorBars IP_zero_bias, Y, wave=(zeroSigma, zeroSigma)
 	ModifyGraph tick=2, mirror=1
 	Label left, "Ionization potential (IP) / eV"
-	Label bottom, "Sample bias \\f02V\\f00\\Bbias\\M / V"
+	Label bottom, "Applied Bias\\f02 E\\B\\f00bias\\M / V"
 	SVAR/Z sample = root:Macro_VP:UPS_analysis:sample_name
 	if(SVAR_Exists(sample))
 		TextBox/C/N=text_sample_name/F=0/B=1/A=LT/X=4.00/Y=4.00 sample
 	endif
 	string label_IP0 = "IP(0 V) = " + num2str_for_VP(result[0], "%.3f") + " ± " + num2str_for_VP(result[2], "%.3f") + " eV"
-	label_IP0 += "\rslope = " + num2str_for_VP(result[1], "%.4f") + " eV/V"
+	label_IP0 += "\ry = " + num2str_for_VP(result[1], "%.4f") + "x + " + num2str_for_VP(result[0], "%.3f") + " eV"
 	TextBox/C/N=text_IP0/F=0/B=1/A=RB/X=4.00/Y=4.00 label_IP0
 End
 
@@ -2053,44 +2042,64 @@ Function VP_ShowBiasTable()
 		return 0
 	endif
 	DFREF folder = root:Macro_VP:UPS_bias
-	Edit/N=VP_bias_table/W=(5, 53, 610, 253) folder:Bias_V, folder:Ecut_measured, folder:Ecut_corrected, folder:IP_bias, folder:Source_path as "UPS bias table"
+	Edit/N=VP_bias_table/W=(5, 53, 610, 253) folder:Bias_V, folder:EVBM_bias, folder:Ecut_bias, folder:IP_bias, folder:Source_path as "UPS bias table"
 End
 
-Function VP_CalcBiasCutoff()
+// Tab ①: the 0 V VBM is kept apart from the VBM of biased spectra.
+Function VP_CalcVBM0()
+
+	calc_VBM_or_Ecutoff_or_EA(1)
+	NVAR       vbm                         = root:Macro_VP:VBM_UPS
+	SVAR       source                      = root:Macro_VP:VP_VBM_source
+	variable/G root:Macro_VP:VBM_0V        = vbm
+	variable/G root:Macro_VP:VP_VBM0_valid = 1
+	string/G   root:Macro_VP:VBM_0V_source = source
+End
+
+// Tab ②: IP of the top biased spectrum, as calc_IP_VP, then one table row.
+Function VP_CalcBiasIP()
 
 	NVAR/Z bias = root:Macro_VP:UPS_bias_V
 	if(!NVAR_Exists(bias) || numtype(bias))
-		Abort "Enter the sample bias (V) of this spectrum before calculating the cut-off."
+		Abort "Enter the applied bias (V) of this spectrum."
 	endif
 	variable biasValue = bias
-	calc_VBM_or_Ecutoff_or_EA(2)
-	NVAR ecut   = root:Macro_VP:Ecutoff_UPS
-	SVAR source = root:Macro_VP:VP_Ecut_source
-	VP_AddBiasPoint(biasValue, ecut, source)
-	if(!VP_VBMReady())
-		Print "E_cut(" + num2str(biasValue) + " V) was added. IP will be filled after the VBM of the 0 V spectrum is calculated."
-		return 0
+	if(!VP_IPReady())
+		Abort "Calculate the VBM (cursors A–D) and the cut-off (cursors E–H) of this biased spectrum first."
 	endif
-	NVAR     vbm = root:Macro_VP:VBM_UPS
-	variable ip  = VP_UPS_hv - ((ecut - biasValue) - vbm)
-	printf "IP(%g V) = hν − [(E_cut − V_bias) − E_VBM] = %.2f − [(%.4f − (%g)) − %.4f] = %.4f eV\r", biasValue, VP_UPS_hv, ecut, biasValue, vbm, ip
-	TextBox/C/N=label_IP/F=0/A=RC/X=4.0/Y=18.5/B=1 "IP(" + num2str(biasValue) + " V) = " + num2str(ip) + " eV"
+	SVAR/Z vbmSource = root:Macro_VP:VP_VBM_source
+	SVAR/Z cutSource = root:Macro_VP:VP_Ecut_source
+	if(!SVAR_Exists(vbmSource) || !SVAR_Exists(cutSource) || cmpstr(vbmSource, cutSource) != 0)
+		Abort "The VBM and the cut-off come from different spectra. Calculate both on this biased spectrum."
+	endif
+	NVAR vbm  = root:Macro_VP:VBM_UPS
+	NVAR ecut = root:Macro_VP:Ecutoff_UPS
+	if(strlen(WinName(0, 1)))
+		calc_IP_VP()
+		TextBox/C/N=label_bias/F=0/A=RC/X=4.0/Y=8/B=1 "\\f02V\\f00\\Bbias\\M = " + num2str(biasValue) + " V"
+	else
+		variable/G root:Macro_VP:IP_UPS      = VP_UPS_hv - (ecut - vbm)
+		variable/G root:Macro_VP:VP_IP_valid = 1
+	endif
+	VP_AddBiasPoint(biasValue, vbm, ecut, cutSource)
+	NVAR ip = root:Macro_VP:IP_UPS
+	printf "Added row: V_bias = %g V, E_VBM = %.4f eV, E_cut = %.4f eV, IP = %.4f eV\r", biasValue, vbm, ecut, ip
 	return 0
 End
 
 Function VP_FillUPSLEIPS()
 
-	if(!VP_VBMReady())
+	if(!VP_VBM0Ready())
 		Abort "Calculate the VBM of the 0 V valence band spectrum (tab ①) first."
 	endif
 	VP_ExtrapolateBiasIP(0)
-	NVAR vbm     = root:Macro_VP:VBM_UPS
+	NVAR vbm0    = root:Macro_VP:VBM_0V
 	NVAR ip0     = root:Macro_VP:IP0_UPS
 	NVAR vbmUL   = root:Macro_VP:EF_minus_EVBM_UPSLEIPS
 	NVAR ipUL    = root:Macro_VP:IP_UPSLEIPS
 	NVAR eaUL    = root:Macro_VP:EA_UPSLEIPS
 	NVAR eaLEIPS = root:Macro_VP:EA_LEIPS
-	vbmUL = vbm
+	vbmUL = vbm0
 	ipUL  = ip0
 	NVAR/Z eaValid = root:Macro_VP:VP_EA_valid
 	if(NVAR_Exists(eaValid) && eaValid == 1 && numtype(eaLEIPS) == 0)
@@ -2100,23 +2109,14 @@ Function VP_FillUPSLEIPS()
 	endif
 End
 
-Function put_cursor_for_cutoff_fitting()
+Function ButtonProc_VBM0_VP(string ctrlName) : ButtonControl
 
-	showinfo/CP={2, 3}
-	VP_PlaceCursor("E", 0, 780)
-	VP_PlaceCursor("F", 0, 800)
-	VP_PlaceCursor("G", 0, 300)
-	VP_PlaceCursor("H", 0, 500)
+	VP_CalcVBM0()
 End
 
-Function ButtonProc_for_cutoff_cursor_VP(string ctrlName) : ButtonControl
+Function ButtonProc_bias_IP_VP(string ctrlName) : ButtonControl
 
-	put_cursor_for_cutoff_fitting()
-End
-
-Function ButtonProc_bias_cutoff_VP(string ctrlName) : ButtonControl
-
-	VP_CalcBiasCutoff()
+	VP_CalcBiasIP()
 End
 
 Function ButtonProc_bias_table_VP(string ctrlName) : ButtonControl
@@ -2126,7 +2126,7 @@ End
 
 Function ButtonProc_bias_clear_VP(string ctrlName) : ButtonControl
 
-	DoAlert 1, "Clear every row of the bias cut-off table?"
+	DoAlert 1, "Clear every row of the bias table?"
 	if(V_flag == 1)
 		VP_ClearBiasTable()
 	endif
@@ -2468,6 +2468,12 @@ Function VP_InitAnalysis()
 	if(!NVAR_Exists(ip0))
 		VP_InvalidateIP0()
 	endif
+	// The 0 V VBM for UPS-LEIPS is separate from the VBM of each biased spectrum.
+	NVAR/Z vbm0 = root:Macro_VP:VBM_0V
+	if(!NVAR_Exists(vbm0))
+		variable/G root:Macro_VP:VBM_0V        = NaN
+		variable/G root:Macro_VP:VP_VBM0_valid = 0
+	endif
 	VP_InitBiasTable()
 End
 
@@ -2505,11 +2511,6 @@ Function VP_RecordResult(WAVE source, variable kind)
 	if(kind == 1)
 		variable/G root:Macro_VP:VP_VBM_valid  = 1
 		string/G   root:Macro_VP:VP_VBM_source = GetWavesDataFolder(source, 2)
-		// A new 0 V VBM changes every IP(V_bias); the old extrapolation is stale.
-		if(DataFolderExists("root:Macro_VP:UPS_bias"))
-			VP_UpdateBiasIP()
-			VP_InvalidateIP0()
-		endif
 	else
 		variable/G root:Macro_VP:VP_Ecut_valid  = 1
 		string/G   root:Macro_VP:VP_Ecut_source = GetWavesDataFolder(source, 2)
