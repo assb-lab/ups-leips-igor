@@ -2055,7 +2055,10 @@ End
 Function SetVarProc_UPS_analysis_VP(string ctrlName, variable varNum, string varStr, string varName) : SetVariableControl
 
 	SVAR Svar_sample_name = root:Macro_VP:UPS_analysis:sample_name
-	TextBox/C/N=text_sample_name/F=0/B=1/A=LC/X=5.00/Y=40.00 Svar_sample_name
+	if(strlen(WinName(0, 1)))
+		TextBox/C/N=text_sample_name/F=0/B=1/A=LC/X=5.00/Y=40.00 Svar_sample_name
+	endif
+	VP_UpdateBiasGraphLabels()
 End
 
 Function put_cursor_for_VB_fitting()
@@ -2703,6 +2706,7 @@ Function VP_RefreshIP0()
 		variable/G root:Macro_VP:IP0_UPS_slope = result[1]
 		variable/G root:Macro_VP:VP_IP0_valid  = 1
 	endif
+	VP_UpdateBiasGraphs()
 	VP_AutoFillUPSLEIPS()
 	return status
 End
@@ -2758,7 +2762,6 @@ Function VP_DrawBiasGraph(string graph, WAVE values, WAVE result, variable kind)
 	Make/O/D/N=2 folder:$fitName
 	WAVE fit = folder:$fitName
 	SetScale/I x, xmin, xmax, "V", fit
-	fit = numtype(result[1]) ? NaN : (result[0] + result[1] * x)
 	DoWindow/K $graph
 	switch(kind)
 		case 1:
@@ -2799,13 +2802,70 @@ Function VP_DrawBiasGraph(string graph, WAVE values, WAVE result, variable kind)
 	if(SVAR_Exists(sample))
 		TextBox/C/N=text_sample_name/F=0/B=1/A=LC/X=5.00/Y=40.00 sample
 	endif
-	string text = ""
-	if(numtype(result[1]) == 0)
-		text = "y = " + num2str_for_VP(result[1], "%.3f") + "x " + SelectString(result[0] < 0, "+ ", "- ") + num2str_for_VP(abs(result[0]), "%.3f") + " eV"
+	VP_SetBiasFit(graph, values, result)
+End
+
+// Fit line and "y = ax + b eV" of an existing bias graph; the window and its axes are kept.
+Function VP_SetBiasFit(string graph, WAVE values, WAVE result)
+
+	WAVE/Z fit = $("root:Macro_VP:UPS_bias:fit_" + NameOfWave(values))
+	if(WaveExists(fit))
+		fit = numtype(result[1]) ? NaN : (result[0] + result[1] * x)
 	endif
-	if(strlen(text))
-		TextBox/C/N=text_fit/F=0/A=MC/X=9.25/Y=-32.94 text
+	if(numtype(result[1]))
+		if(strlen(AnnotationInfo(graph, "text_fit")))
+			TextBox/W=$graph/K/N=text_fit
+		endif
+		return 0
 	endif
+	string text = "y = " + num2str_for_VP(result[1], "%.3f") + "x " + SelectString(result[0] < 0, "+ ", "- ") + num2str_for_VP(abs(result[0]), "%.3f") + " eV"
+	TextBox/W=$graph/C/N=text_fit/F=0/A=MC/X=9.25/Y=-32.94 text
+	return 1
+End
+
+// Called whenever the bias table changes: open bias graphs follow without being redrawn.
+Function VP_UpdateBiasGraphs()
+
+	if(!DataFolderExists("root:Macro_VP:UPS_bias"))
+		return 0
+	endif
+	WAVE biasW = root:Macro_VP:UPS_bias:Bias_V
+	WAVE ecutW = root:Macro_VP:UPS_bias:Ecut_bias
+	WAVE vbmW  = root:Macro_VP:UPS_bias:EVBM_bias
+	WAVE ipW   = root:Macro_VP:UPS_bias:IP_bias
+	Make/FREE/D/N=5 result
+	if(WinType("VP_Ecut_vs_bias") == 1)
+		VP_LinearExtrapolate(ecutW, biasW, result)
+		VP_SetBiasFit("VP_Ecut_vs_bias", ecutW, result)
+	endif
+	if(WinType("VP_VBM_vs_bias") == 1)
+		VP_LinearExtrapolate(vbmW, biasW, result)
+		VP_SetBiasFit("VP_VBM_vs_bias", vbmW, result)
+	endif
+	if(WinType("VP_IP_vs_bias") == 1)
+		VP_LinearExtrapolate(ipW, biasW, result)
+		VP_SetBiasFit("VP_IP_vs_bias", ipW, result)
+	endif
+	return 1
+End
+
+// Sample name label of every open bias graph.
+Function VP_UpdateBiasGraphLabels()
+
+	SVAR/Z sample = root:Macro_VP:UPS_analysis:sample_name
+	if(!SVAR_Exists(sample))
+		return 0
+	endif
+	string graphs = "VP_Ecut_vs_bias;VP_VBM_vs_bias;VP_IP_vs_bias"
+	string   graph
+	variable i
+	for(i = 0; i < ItemsInList(graphs); i += 1)
+		graph = StringFromList(i, graphs)
+		if(WinType(graph) == 1)
+			TextBox/W=$graph/C/N=text_sample_name/F=0/B=1/A=LC/X=5.00/Y=40.00 sample
+		endif
+	endfor
+	return 1
 End
 
 Function VP_ShowBiasTable()

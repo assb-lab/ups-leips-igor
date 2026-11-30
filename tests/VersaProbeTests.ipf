@@ -543,8 +543,22 @@ Function VPT_FillAndDraw()
 	VPT_Assert(strsearch(fitText, "y = 0.980x + ", 0) >= 0, "E_cut-off fit equation shown")
 	fitText = StringByKey("TEXT", AnnotationInfo("VP_IP_vs_bias", "text_fit"), ":", ";")
 	VPT_Assert(strsearch(fitText, "y = ", 0) >= 0 && strsearch(fitText, "IP(0 V)", 0) < 0, "IP graph shows only the fit equation")
+	// Open bias graphs follow table changes without being recreated.
+	WAVE     fitIP    = root:Macro_VP:UPS_bias:fit_IP_bias
+	variable ipAtZero = fitIP(0)
+	VP_SetBiasEdge(-10, 2, 6.4, "spec10")
+	VPT_Assert(abs(fitIP(0) - ipAtZero) > 1e-6 && ItemsInList(TraceNameList("VP_IP_vs_bias", ";", 1)) == 2, "IP fit line follows a changed bias in place")
+	string ipText = StringByKey("TEXT", AnnotationInfo("VP_IP_vs_bias", "text_fit"), ":", ";")
+	VPT_Assert(strsearch(ipText, num2str_for_VP(fitIP(0), "%.3f") + " eV", 0) >= 0, "IP equation follows the new fit")
+	SVAR sample = root:Macro_VP:UPS_analysis:sample_name
+	sample = "synthetic sample"
+	SetVarProc_UPS_analysis_VP("", 0, "", "")
+	VPT_Assert(strsearch(AnnotationInfo("VP_VBM_vs_bias", "text_sample_name"), "synthetic sample", 0) >= 0, "sample name follows in bias graphs")
+	VPT_SetSyntheticBias(-10, "spec10")
 	VP_ShowBiasTable()
 	VPT_Assert(WinType("VP_bias_table") == 2, "bias table shown")
+	VP_ClearBiasValues()
+	VPT_Assert(strlen(AnnotationInfo("VP_IP_vs_bias", "text_fit")) == 0 && numtype(fitIP(0)) == 2, "cleared table removes fit lines and equations")
 	DoWindow/K VP_IP_vs_bias
 	DoWindow/K VP_Ecut_vs_bias
 	DoWindow/K VP_VBM_vs_bias
