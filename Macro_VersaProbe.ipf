@@ -1,11 +1,11 @@
 #pragma TextEncoding = "UTF-8"
 #pragma rtGlobals=3		// Use modern global access method and strict wave access.
 
-// Macro versa Probe v8.3.8
+// Macro versa Probe v8.3.9
 // Requirements: IgorPro64 v8.0
 
 Menu  "Macros"
-	submenu "Macro_VersaProbe_v8_3_8"
+	submenu "Macro_VersaProbe_v8_3_9"
 		"XPSload_VP,load XPS data (csv) outputted by Multipak ",XPSload_VP()
 		"XPSsave_VP(),Save txt data for CasaXPS",XPSsave_VP()
 		"Casaload_All(),load XPS data (csv) outputted by CasaXPS ", Casaload_All()
@@ -14,39 +14,22 @@ Menu  "Macros"
 		"Copytraces_oft(), Copytraces_with_ofset",Copytraces_oft()
 		"intitCP_VP(),Initialize_ofset: ofsetvalue,increment(recommend=1),",intitCP_VP(oftCP1,intCP1)
 		"Fit EF from cursor A and B",ButtonProc_FitEF_BE_AB("")
-		"Execute_Clipboard /Sc", ec()
 		
 	end
 end
 
 macro UPS_analysis_new()
-	Newdatafolder/O/S root:Macro_VP
-	Newdatafolder/O UPS_analysis
-	Make/D/O/N=4 root:Macro_VP:W_coef_Epeak_LEET_der
-	variable/G plotn
-	string/G Xlist
-	string/G Ylist
-	string/G :UPS_analysis:sample_name="Li\B10\MGeP\B2\MS\B12\M"
-	variable/G type_bandpass_filter=1
-	variable/G Evac_LEET_der=0
-	variable/G No_of_LEIPS_wave=2
-	variable/G EF_minus_EVBM_UPSLEIPS=0
-	variable/G IP_UPS=0
-	variable/G EA_LEIPS=0
-	variable/G VBM_UPS=0
-	variable/G Ecutoff_UPS=0
-	variable/G IP_UPSLEIPS=0
-	variable/G EA_UPSLEIPS=0
-	variable/G Eg_REELS=0
-	
+	VP_InitAnalysis()
 	UPS_analysis()
-	setdataFolder root:
+	SetDataFolder root:
 end
 
 macro ec()
-
-	string ab=GetScrapText()
-	Execute/P ab
+	String ab=GetScrapText()
+	DoAlert 1, "Execute this clipboard text as Igor commands?\r\r"+ab
+	if (V_flag==1)
+		Execute/P ab
+	endif
 end
 
 macro XPSload_VP()
@@ -83,76 +66,26 @@ function XPSload1_VP()
 	format_filename_VP(Filename)
 	columnInfoStr +="N="+Filename+";"
 	
-	NewdataFolder/O/S $(Filename)	
+	DFREF staging=NewFreeDataFolder()
+	SetDataFolder staging
 	LoadWave/A/Q/J/K=2/V={"","\t,",0,0}/B=columnInfoStr Filepath
 	print "output "+Filename
 	 
-	wave/T Fname=$(Filename)
-	int i=0,j=0,k=0,l=0
-	int numofw=numpnts(Fname)
-	
-	make/N=(numofw) Pointsplit
-	
-	for(i=0; i<numofw; i+=1)
-	
-		if(cmpstr(Fname[i],"")==0)
-			Pointsplit[j]=i
-			j +=1
-		Endif
-	endfor
-	
-	Redimension/N=(j) Pointsplit
-	
-	insertpoints 0,1, Pointsplit
-	Pointsplit[0]=-1
-	
-	int numofw2=0
-	
-	string wav0="buf",wav1="",wav2="",wav3="",element=""
-	variable x1,y1
-	
-	Struct Rect graph_pos		
-	
-	for(i=0; i<j; i+=1)
-		calc_graph_position(graph_pos)
-		wav1 = wav0 +num2str(i)
-		Duplicate/RMD=[Pointsplit[i]+1, Pointsplit[i+1]-1] Fname, $(wav1)
-		numofw=numpnts($(wav1))-5
-		element=Fname[Pointsplit[i]+3]
-		wav2=Filename+"_"+element+"_BE"
-		wav3=Filename+"_"+element+"_CPS"
-		make/N=(numofw) $(wav2)
-		make/N=(numofw) $(wav3)
-		wave/T wnam=$(wav1)
-		wave Wavb1=$(wav2)
-		wave Wavb2=$(wav3)
-		for(k=0; k<numofw; k+=1)
-			sscanf wnam[k+5], "%f,%f", x1,y1
-			if(x1==0 && y1==0)
-				deletepoints k, numofw-k,Wavb1
-				deletepoints k, numofw-k,Wavb2
-				break				
-			Endif
-			Wavb1[k]=x1
-			Wavb2[k]=y1
-				
-		Endfor		
-		killwaves $(wav1)
-		xl=AddListItem(GetWavesDataFolder(Wavb1,2),xl,";",ItemsInList(xl))
-		yl=AddListItem(GetWavesDataFolder(Wavb2,2),yl,";",ItemsInList(yl))
-
-			
-		Display /W=(graph_pos.left,graph_pos.top,graph_pos.right,graph_pos.bottom) Wavb2 vs Wavb1
-		graphstyle_VP()
-		TextBox/C/N=text0/F=0/A=LC/X=3.00/Y=40.00 "\f01"+element
-		waveclear wnam ,Wavb1,Wavb2
-
-	Endfor
-	killwaves Pointsplit, $(Filename)
-	waveclear Fname	
-	
+	Wave/T Fname=$(Filename)
+	Make/FREE/D/N=0 checkX,checkY,checkStarts,checkCounts
+	Make/FREE/T/N=0 checkRegions
+	if (VP_ParseBlocks(Fname,checkX,checkY,checkRegions,checkStarts,checkCounts)<0)
+		SetDataFolder root:
+		Abort "Invalid spectrum CSV. No spectra were imported."
+	endif
+	SetDataFolder root:
+	NewDataFolder/O/S $Filename
+	Variable status=VP_ImportBlocks(Fname,Filename,-1,1)
+	KillWaves Fname
+	if (status<0)
+		Abort "Invalid spectrum CSV: expected five header rows and at least two finite X,Y points per region. No spectra were imported."
+	endif
 End
-
 
 function graphstyle_VP()
 
@@ -241,41 +174,20 @@ function Casaload1()
 	Endif
 	columnInfoStr +="N="+Filename+";"
 	
-	NewdataFolder/O/S $(Filename)	
+	DFREF staging=NewFreeDataFolder()
+	SetDataFolder staging
 	LoadWave/A/Q/J/K=2/V={"","\t,",0,0}/B=columnInfoStr Filepath
 	
 	
 	WAVE/T dataw=$(Filename)
-	int wavst=whichListItem("B.E.", dataw[7] ,",")
-	int wavlst=ItemsInList(dataw[7],",")
-	int datalst=numpnts(dataw)
-	
-	string wavname=""
-		
-	dataw[7] =replacestring(" ",dataw[7],"")
-	dataw[7] =replacestring("\"",dataw[7],"")
-	dataw[7] =replacestring(".",dataw[7],"")
-	
-	int i,j,k=1
-	for(i=wavst;i<wavlst;i++)
-		
-		wavname= Filename+"_"+StringFromList(i,dataw[7],",")
-		if(waveExists($(wavname)))
-			dataw[7]=removelistitem(i+1,AddListItem(StringFromList(i,dataw[7],",")+num2str(k),dataw[7],",",i),",")
-			wavname= Filename+"_"+StringFromList(i,dataw[7],",")
-			k+=1
-		Endif
-		make/O/N=(datalst-8) $(wavname)
-		wave  wavbuf= $(wavname)
-		
-		for(j=0;j<datalst-8;j++)
-			wavbuf[j]=str2num(StringFromList(i,dataw[j+8],","))
-			
-		Endfor
-		waveclear wavbuf
-				
-	Endfor
-
+	SetDataFolder root:
+	NewDataFolder/O/S $Filename
+	String importedNames=""
+	if (VP_ImportCasa(dataw,Filename,importedNames)<0)
+		Abort "Invalid CasaXPS CSV: missing B.E. header or invalid numeric columns. No numeric waves were imported."
+	endif
+	Variable wavst=0, wavlst=ItemsInList(importedNames), i
+	String wavname=""
 	Struct Rect graph_pos		
 	calc_graph_position(graph_pos)	
 
@@ -283,8 +195,8 @@ function Casaload1()
 	Display /W=(graph_pos.left,graph_pos.top,graph_pos.right,graph_pos.bottom)
 	
 	for(i=wavst+1;i<wavlst;i++)
-		wavname= Filename+"_"+StringFromList(i,dataw[7],",")
-		wavnam0= Filename+"_"+StringFromList(wavst,dataw[7],",")
+		wavname=StringFromList(i,importedNames)
+		wavnam0=StringFromList(0,importedNames)
 		appendtograph $(wavname) vs $(wavnam0)
 		
 	endfor
@@ -348,11 +260,14 @@ function Casaload_All1()
 	if (GrepString(Filename[0],"[0-9]"))
 		Filename ="a"+Filename
 	Endif
-	columnInfoStr +="N="+Filename+";"
+	DFREF staging=NewFreeDataFolder()
+	SetDataFolder staging
+	String rawName="VP_CasaRaw"
+	columnInfoStr +="N="+rawName+";"
 	
 	LoadWave/A/Q/J/K=2/V={"","\t,",0,0}/B=columnInfoStr Filepath
 	
-	wave/T wl=$(Filename)
+	wave/T wl=$rawName
 	
 	print "load file is "+Filepath
 	
@@ -362,11 +277,19 @@ function Casaload_All1()
 	tes -=1
 	
 	variable elenum=numpnts(tes)
+	if (elenum<1)
+		SetDataFolder root:
+		Abort "Invalid CasaXPS CSV: no Characteristic region headers found."
+	endif
 	print "The number of region is "+num2str(elenum)
 	insertpoints elenum, 1, tes
 	tes[elenum]=numpnts(wl)
 	
 	
+	if (VP_ValidateCasaRegions(wl,tes)<0)
+		SetDataFolder root:
+		Abort "Invalid CasaXPS region: expected a B.E. header and at least two finite numeric rows. No numeric waves were imported."
+	endif
 	variable i,j,imax
 	
 	imax= numpnts(tes)
@@ -388,19 +311,27 @@ function Casaload_All1()
 	
 	Prompt xl, "Enter region name:"
 	DoPrompt "Enter region name", xl
+	if (V_flag)
+		SetDataFolder root:
+		return -1
+	endif
 	print "The names of regions are as follows: "
 	print xl
 	
 	string wavbuf=""
-	NewdataFolder/O $(Filename)	
+	NewDataFolder/O $("root:"+Filename)
 	for(i=0;i<elenum;i++)
 		
+		SetDataFolder staging
 		wavbuf=(Filename)+"_"+num2str(i+1)+"_"+StringFromList(i,xl,";")
+		wavbuf=VP_UniqueWaveName(wavbuf)
 		Duplicate/RMD=[tes[i], tes[i+1]-1] wl, $(wavbuf)
 		Casaload_All2(wavbuf,Filename)
+		SetDataFolder staging
 		killwaves $(wavbuf)
 	endfor
-	killwaves $(Filename),tes
+	killwaves $rawName,tes
+	SetDataFolder root:
 	waveclear wl,tes
 	
 end
@@ -409,42 +340,16 @@ function Casaload_All2(wavnam,fn)
 	string wavnam
 	string fn	
 
-	setdataFolder root:
-	
 	WAVE/T dataw=$(wavnam)
+	setdataFolder root:
 	NewdataFolder/O/S $("root:"+fn+":'"+wavnam+"'")	
 		
-	int wavst=whichListItem("B.E.", dataw[7] ,",")
-	int wavlst=ItemsInList(dataw[7],",")
-	int datalst=numpnts(dataw)
-	
-	string wavname=""
-	
-		
-	dataw[7] =replacestring(" ",dataw[7],"")
-	dataw[7] =replacestring("\"",dataw[7],"")
-	dataw[7] =replacestring(".",dataw[7],"")	
-	
-	int i,j,k=1
-	for(i=wavst;i<wavlst;i++)
-		
-		wavname= wavnam+"_"+StringFromList(i,dataw[7],",")
-		if(waveExists($(wavname)))
-			dataw[7]=removelistitem(i+1,AddListItem(StringFromList(i,dataw[7],",")+num2str(k),dataw[7],",",i),",")
-			wavname= wavnam+"_"+StringFromList(i,dataw[7],",")
-			k+=1
-		Endif
-		make/O/N=(datalst-8) $(wavname)
-		wave  wavbuf= $(wavname)
-		
-		for(j=0;j<datalst-8;j++)
-			wavbuf[j]=str2num(StringFromList(i,dataw[j+8],","))
-			
-		Endfor
-		waveclear wavbuf
-				
-	Endfor
-		
+	String importedNames=""
+	if (VP_ImportCasa(dataw,wavnam,importedNames)<0)
+		Abort "Invalid CasaXPS CSV: missing B.E. header or invalid numeric columns. No numeric waves were imported."
+	endif
+	Variable wavst=0, wavlst=ItemsInList(importedNames), i
+	String wavname=""
 	Struct Rect graph_pos		
 	calc_graph_position(graph_pos)
 			
@@ -455,8 +360,8 @@ function Casaload_All2(wavnam,fn)
 	variable l=0
 	
 	for(i=wavst+1;i<wavlst;i++)
-		wavname= wavnam+"_"+StringFromList(i,dataw[7],",")
-		wavnam0= wavnam+"_"+StringFromList(wavst,dataw[7],",")
+		wavname=StringFromList(i,importedNames)
+		wavnam0=StringFromList(0,importedNames)
 		appendtograph $(wavname) vs $(wavnam0)
 		l=mod((i-wavst-1),13)
 		ModifyGraph rgb[i-wavst-1]=(Clrwav[l][0],Clrwav[l][1],Clrwav[l][2]),mode[i-wavst-1]=7,hbFill[i-wavst-1]=2,toMode[i-wavst-1]=1
@@ -466,7 +371,9 @@ function Casaload_All2(wavnam,fn)
 	graphstyle_VP()
 	
 	ModifyGraph mode[0]=3,marker[0]=8,opaque[0]=1,msize[0]=2,rgb[0]=(0,0,0),mrkThick[0]=0.5
-	ModifyGraph rgb[wavlst-2-wavst-1]=(34952,34952,34952), mode[wavlst-2-wavst-1]=0
+	if (wavlst-wavst>=3)
+		ModifyGraph rgb[wavlst-2-wavst-1]=(34952,34952,34952), mode[wavlst-2-wavst-1]=0
+	endif
 	ModifyGraph rgb[wavlst-1-wavst-1]=(65535,0,0),mode[wavlst-1-wavst-1]=0
 	reorderTraces _front_, {$(StringFromList(0,traceNameList("",";",1+4),";"))}
 	Textbox/C/N=text0/F=0/A=LC/X=5/Y=40.00 "\f01"+ParseFilePath(0, replacestring(fn,wavnam,""), "_", 1, 0)
@@ -574,141 +481,64 @@ end
 
 
 function fit_UPS_base(name_savedata, name_of_coef, typ)
-
-	string name_savedata
-	string name_of_coef
-	variable typ
-	variable flg=0
-	string name_of_cursor=""
-	
-	DFREF data_folder 	
-	
-	string wavelist_in_current_graph = traceNameList("",";",1)
-	wavelist_in_current_graph = replacestring( "'",wavelist_in_current_graph,"")
-		
-	switch(typ)	// numeric switch
-		case 1:	// execute if case matches expression
-			name_of_cursor="A;B"
-		
-			break		// exit from switch
-		case 2:
-			name_of_cursor="C;D"
-		
-			break
-		case 3:
-			name_of_cursor="E;F"
-			break
-		case 4:
-			name_of_cursor="G;H"
-			break				
-	
-		case 5:
-			name_of_cursor="C"	
-			data_folder= GetWavesDataFolderDFR(csrWaveRef($(StringFromList(0,name_of_cursor))))
-			Make/D/O/N=2 data_folder:$(name_of_coef)
-			wave wave_coef =  data_folder:$(name_of_coef)
-		
-			variable Y_vaule = vcsr($(name_of_cursor))
-		
-			GetAxis/Q bottom
-			variable X_min=V_min, X_max=V_max
-		
-		
-			Make/D/O/N=2 data_folder:$(name_savedata)
-		
-		
-			wave wave_fit =  data_folder:$(name_savedata)
-			wave_fit =Y_vaule
-			SetScale/P x X_min,X_max-X_min,"", wave_fit
-		
-			wave_coef[0] =Y_vaule
-			wave_coef[1] =0
-		
-			if(FindListItem(nameofWave(wave_fit), wavelist_in_current_graph)== -1)
-				appendtograph wave_fit  
-				ModifyGraph rgb($(name_savedata))=(1,16019,65535)
-			endif
-				
-			return		1
-			break
-	endswitch	
-	
-	data_folder= GetWavesDataFolderDFR(csrWaveRef($(StringFromList(0,name_of_cursor))))
-	wave Ywave = csrWaveRef($(StringFromList(0,name_of_cursor)))
-	
-	if(WaveExists(csrxWaveRef($(StringFromList(0,name_of_cursor)))) ==1)
-		wave Xwave =csrxWaveRef($(StringFromList(0,name_of_cursor)))
-		flg=1
+	String name_savedata, name_of_coef
+	Variable typ
+	if (typ<1 || typ>5)
+		Abort "Unknown fit kind."
+	endif
+	String cursors=StringFromList(typ-1,"A;C;E;G;C")
+	String second=StringFromList(typ-1,"B;D;F;H;C")
+	Variable p1,p2
+	if (VP_ValidateCursors(cursors,second,SelectNumber(typ==5,3,1),p1,p2)<0)
+		Abort "Place fit cursors on the same source Y/X trace with enough finite points and distinct X values."
+	endif
+	Wave Ywave=CsrWaveRef($cursors)
+	Wave/Z Xwave=CsrXWaveRef($cursors)
+	DFREF folder=GetWavesDataFolderDFR(Ywave)
+	Make/FREE/D/N=2 coefficients
+	if (typ==5)
+		coefficients[0]=Ywave[p1]
+		coefficients[1]=0
 	else
-		flg=0
-	endif	
-
-	Make/D/O/N=2 data_folder:$(name_of_coef)
-	wave wave_coef_new = data_folder:$(name_of_coef)
-	
-	GetAxis/Q bottom
-	variable x_graph_min=V_min, x_graph_max=V_max
-	
-	GetAxis/Q left
-	variable y_graph_min=V_min, y_graph_max=V_max
-	
-	
-	if(flg==1)
-		CurveFit/W=0 line ,kwCWave=data_folder:$(name_of_coef) Ywave[pcsr($(StringFromList(0,name_of_cursor))),pcsr($(StringFromList(1,name_of_cursor)))] /X=Xwave 
-	else 
-		CurveFit/W=0 line ,kwCWave=data_folder:$(name_of_coef) Ywave[pcsr($(StringFromList(0,name_of_cursor))),pcsr($(StringFromList(1,name_of_cursor)))]  
-	endif
-	
-	
-	make/O/N=2,data_folder:$(name_savedata)
-	wave wave_fit_new = data_folder:$(name_savedata)
-	
-	
-	variable y_graph_x_min_fit = wave_coef_new[0]+wave_coef_new[1]*x_graph_min
-	variable y_graph_x_max_fit = wave_coef_new[0]+wave_coef_new[1]*x_graph_max
-	
-	variable x_graph_min_after
-	variable x_graph_max_after
-	variable y_graph_min_after
-	variable y_graph_max_after	
-
-	if(y_graph_x_max_fit >y_graph_x_min_fit)
-		y_graph_max_after =y_graph_x_max_fit
-		y_graph_min_after = y_graph_x_min_fit
-	else
-		y_graph_min_after =y_graph_x_max_fit
-		y_graph_max_after = y_graph_x_min_fit	
-	endif
-	
-	if(y_graph_max_after > y_graph_max ||   y_graph_min_after > y_graph_x_min_fit)
-		x_graph_min_after= (y_graph_min-wave_coef_new[0])/wave_coef_new[1]
-		x_graph_max_after= (y_graph_max-wave_coef_new[0])/wave_coef_new[1]
-		if(x_graph_max_after < x_graph_min_after)
-			
-			y_graph_max_after = x_graph_min_after
-			x_graph_min_after = x_graph_max_after
-			x_graph_max_after =  y_graph_max_after
-			
-			
-		endif
-	else 
-		x_graph_min_after = x_graph_min
-		x_graph_max_after = x_graph_max
-	endif
-	
-	SetScale/P x x_graph_min_after,x_graph_max_after-x_graph_min_after,"", wave_fit_new
-	wave_fit_new[0] =wave_coef_new[0]+wave_coef_new[1]*x_graph_min_after
-	wave_fit_new[1] = wave_coef_new[0]+wave_coef_new[1]*x_graph_max_after
-		
-	if(FindListItem(name_savedata, wavelist_in_current_graph)== -1)
-		appendtograph wave_fit_new  
-		if(typ == 1 ||typ == 2)
-			ModifyGraph rgb($(name_savedata))=(1,16019,65535)
+		Variable V_fitError=0
+		if (WaveExists(Xwave))
+			CurveFit/Q/N line,kwCWave=coefficients Ywave[p1,p2] /X=Xwave
 		else
-			ModifyGraph rgb($(name_savedata))=(3,52428,1)
-		endif	
+			CurveFit/Q/N line,kwCWave=coefficients Ywave[p1,p2]
+		endif
+		if (V_fitError || numtype(coefficients[0]) || numtype(coefficients[1]))
+			Abort "Line fit failed. Existing coefficients were preserved."
+		endif
 	endif
-	
+	VP_StoreLine(Ywave,coefficients,typ,sourceX=Xwave)
+	// Name fit curves from the cursor source, never the first graph trace.
+	String suffix=SelectString(typ==3 || typ==4,"VBM","Ecut")
+	String role=SelectString(typ==1 || typ==3,"BG","edge")
+	name_savedata=VP_FitCurveName(Ywave,"_"+role+"_fit_"+suffix,typ)
+	GetAxis/Q bottom
+	Variable xmin=V_min,xmax=V_max
+	GetAxis/Q left
+	Variable ymin=V_min,ymax=V_max
+	Variable intercept=coefficients[0],slope=coefficients[1]
+	Variable lo=min(intercept+slope*xmin,intercept+slope*xmax),hi=max(intercept+slope*xmin,intercept+slope*xmax)
+	if (slope!=0 && (hi>ymax || lo<ymin))
+		xmin=max(xmin,min((ymin-intercept)/slope,(ymax-intercept)/slope))
+		xmax=min(xmax,max((ymin-intercept)/slope,(ymax-intercept)/slope))
+	endif
+	if (xmax<=xmin)
+		GetAxis/Q bottom
+		xmin=V_min; xmax=V_max
+	endif
+	Make/D/O/N=2 folder:$name_savedata
+	Wave fit=folder:$name_savedata
+	SetScale/P x xmin,xmax-xmin,"",fit
+	fit=intercept+slope*(xmin+p*(xmax-xmin))
+	Note/K fit,"VP_source="+GetWavesDataFolder(Ywave,2)+";VP_kind="+suffix+";VP_output=fit_curve;VP_curve_kind="+num2str(typ)+";"
+	if (WhichListItem(name_savedata,TraceNameList("",";",1))<0)
+		AppendToGraph fit
+		ModifyGraph rgb($name_savedata)=(1,16019,65535)
+	endif
+	return 0
 end
 
 Function ButtonProc_REELS_BG_VP(ctrlName) : ButtonControl
@@ -725,14 +555,28 @@ End
 
 function calc_VBM_or_Ecutoff_or_EA(typ)
 	variable typ
-	DFREF data_folder = GetWavesDataFolderDFR(WaveRefIndexed("",0,1))
+	Wave/Z source=VP_ResultSource(typ)
+	if (!WaveExists(source))
+		Abort "Select the source spectrum with a fit cursor and refit both lines for this calculation."
+	endif
+	DFREF data_folder=GetWavesDataFolderDFR(source)
 
 	Variable keys = GetKeyState(0)
 	
-	wave coef_BG   = data_folder:$("coef_BG")
-	wave coef_edge = data_folder:$("coef_edge")
-	
-	variable x = (coef_edge[0] - coef_BG[0]) / (coef_BG[1]-coef_edge[1])
+	String suffix=SelectString(typ==2,"VBM","Ecut")
+	Wave/Z coef_BG=data_folder:$("coef_BG_"+suffix)
+	Wave/Z coef_edge=data_folder:$("coef_edge_"+suffix)
+	Variable edgeKind=SelectNumber(typ==2,1,3), bgKind=SelectNumber(typ==2,2,4)
+	if (!VP_CoefMatches(coef_edge,source,edgeKind) || !VP_CoefMatches(coef_BG,source,bgKind))
+		Abort "Refit both edge and background for this source and fit kind. Legacy generic coefficients are preserved but cannot identify their source."
+	endif
+	if (cmpstr(StringByKey("VP_xsource",note(coef_edge),"=",";"),StringByKey("VP_xsource",note(coef_BG),"=",";"))!=0)
+		Abort "Edge and background were fitted with different X sources. Refit both lines on one trace."
+	endif
+	Variable x=VP_Intersection(coef_edge,coef_BG)
+	if (numtype(x))
+		Abort "Cannot calculate an intersection: nonfinite or parallel fitted lines."
+	endif
 	string label_VBM = num2str(x)+" eV"
 	
 		
@@ -742,27 +586,31 @@ function calc_VBM_or_Ecutoff_or_EA(typ)
 			label_VBM= "\\f02E\\f00\\BVBM\\M = "+label_VBM
 			TextBox/C/N=label_VBM/F=0/A=RC/X=4.0/Y=40.00/B=1 label_VBM
 		
-			variable/G data_folder:$(NameOfWave(WaveRefIndexed("",0,1))+"_VBM") =x
+			variable/G data_folder:$(NameOfWave(source)+"_VBM") =x
 			Nvar VBM_UPS=root:Macro_VP:VBM_UPS
 			VBM_UPS =x
+			VP_RecordResult(source,1)
 			break		// exit from switch
 		case 2:
 			print "Ecutoff= "+label_VBM
 			label_VBM= "\\f02E\\f00\\Bcut-off\\M = "+label_VBM
 			TextBox/C/N=label_Ecutoff/F=0/A=RC/X=4.0/Y=29/B=1 label_VBM
-			variable/G data_folder:$(NameOfWave(WaveRefIndexed("",0,1))+"_Ecutoff") =x
+			variable/G data_folder:$(NameOfWave(source)+"_Ecutoff") =x
 			Nvar Ecutoff_UPS=root:Macro_VP:Ecutoff_UPS
 			Ecutoff_UPS =x
+			VP_RecordResult(source,2)
 		
 			break
 		case 3:
 			print "EA= "+label_VBM
 			label_VBM= "EA = "+label_VBM
 			TextBox/C/N=label_EA/F=0/A=LC/X=4.00/Y=28.00/B=1 label_VBM
-			variable/G data_folder:$(NameOfWave(WaveRefIndexed("",0,1))+"_EA") =x
+			variable/G data_folder:$(NameOfWave(source)+"_EA") =x
 		
 			Nvar EA_LEIPS=root:Macro_VP:EA_LEIPS
 			EA_LEIPS =x
+			Variable/G root:Macro_VP:VP_EA_valid=1
+			String/G root:Macro_VP:VP_EA_source=GetWavesDataFolder(source,2)
 		
 			break		
 		case 4: //REELS
@@ -778,16 +626,21 @@ function calc_VBM_or_Ecutoff_or_EA(typ)
 			print "Eg= "+label_VBM
 			label_VBM= "\\f02E\\f00\\Bg\\M = "+label_VBM
 			TextBox/C/N=label_REELS/F=0/A=LC/X=4.00/Y=28.00/B=1 label_VBM
-			variable/G data_folder:$(NameOfWave(WaveRefIndexed("",0,1))+"_EA") =x
+			variable/G data_folder:$(NameOfWave(source)+"_EA") =x
 		
 			Nvar Eg_REELS=root:Macro_VP:Eg_REELS
 			Eg_REELS =x
+			Variable/G root:Macro_VP:VP_Eg_valid=1
+			String/G root:Macro_VP:VP_Eg_source=GetWavesDataFolder(source,2)
 		
 			break		
 	endswitch
 end
 
 function calc_IP_VP()
+	if (!VP_IPReady())
+		Abort "Calculate VBM and cutoff before calculating IP."
+	endif
 	NVAR value_VBM = root:Macro_VP:VBM_UPS
 	NVAR value_Ecutoff = root:Macro_VP:Ecutoff_UPS
 	
@@ -810,6 +663,7 @@ function calc_IP_VP()
 	
 	Nvar IP_UPS=root:Macro_VP:IP_UPS
 	IP_UPS =IP
+	Variable/G root:Macro_VP:VP_IP_valid=1
 	
 end
 
@@ -1163,80 +1017,27 @@ function LEIPS_LEET_load_VP(is_LEET_der)
 
 	columnInfoStr +="N="+Filename+";"
 	
-	NewdataFolder/O/S $(Filename)	
+	DFREF staging=NewFreeDataFolder()
+	SetDataFolder staging
 	LoadWave/A/Q/J/K=2/V={"","\t,",0,0}/B=columnInfoStr Filepath
 	print "output "+Filename
 
 	 
-	wave/T Fname=$(Filename)
-	int i=0,j=0,k=0,l=0
-	int numofw=numpnts(Fname)
-	
-	make/N=(numofw) Pointsplit
-	
-	for(i=0; i<numofw; i+=1)
-	
-		if(cmpstr(Fname[i],"")==0)
-			Pointsplit[j]=i
-			j +=1
-		Endif
-	endfor
-	
-	Redimension/N=(j) Pointsplit
-	
-	insertpoints 0,1, Pointsplit
-	Pointsplit[0]=-1
-	
-	int numofw2=0
-	
-	string wav0="buf",wav1="",wav2="",wav3="",element=""
-	variable x1,y1
-	
-	Struct Rect graph_pos		
-	calc_graph_position(graph_pos)
-			
-	
-	for(i=0; i<j; i+=1)
-		wav1 = wav0 +num2str(i)
-		Duplicate/RMD=[Pointsplit[i]+1, Pointsplit[i+1]-1] Fname, $(wav1)
-		numofw=numpnts($(wav1))-5
-		element=Fname[Pointsplit[i]+3]
-		if(is_LEET_der ==1)
-			element +="_der"
-		else
-		endif
-		wav2=Filename+"_"+element+"_BE"
-		wav3=Filename+"_"+element+"_CPS"
-		make/N=(numofw) $(wav2)
-		make/N=(numofw) $(wav3)
-		wave/T wnam=$(wav1)
-		wave Wavb1=$(wav2)
-		wave Wavb2=$(wav3)
-		for(k=0; k<numofw; k+=1)
-			sscanf wnam[k+5], "%f,%f", x1,y1
-			if(x1==0 && y1==0)
-				deletepoints k, numofw-k,Wavb1
-				deletepoints k, numofw-k,Wavb2
-				break				
-			Endif
-			Wavb1[k]=x1
-			Wavb2[k]=y1
-				
-		Endfor		
-		killwaves $(wav1)
-		xl=AddListItem(GetWavesDataFolder(Wavb1,2),xl,";",ItemsInList(xl))
-		yl=AddListItem(GetWavesDataFolder(Wavb2,2),yl,";",ItemsInList(yl))
-
-		Display /W=(graph_pos.left,graph_pos.top,graph_pos.right,graph_pos.bottom) Wavb2 vs Wavb1
-		graph_style_LEET_VP()
-			
-		TextBox/C/N=text0/F=0/A=LC/X=3.00/Y=40.00 "\f01"+element
-		waveclear wnam ,Wavb1,Wavb2
-	Endfor
-	killwaves Pointsplit, $(Filename)
-	waveclear Fname
-end
-
+	Wave/T Fname=$(Filename)
+	Make/FREE/D/N=0 checkX,checkY,checkStarts,checkCounts
+	Make/FREE/T/N=0 checkRegions
+	if (VP_ParseBlocks(Fname,checkX,checkY,checkRegions,checkStarts,checkCounts)<0)
+		SetDataFolder root:
+		Abort "Invalid spectrum CSV. No spectra were imported."
+	endif
+	SetDataFolder root:
+	NewDataFolder/O/S $Filename
+	Variable status=VP_ImportBlocks(Fname,Filename,is_LEET_der,1)
+	KillWaves Fname
+	if (status<0)
+		Abort "Invalid spectrum CSV: expected five header rows and at least two finite X,Y points per region. No spectra were imported."
+	endif
+End
 
 function get_last_wave_ref_for_VP(wave_last_Y_wave,wave_last_X_wave)
 	wave &wave_last_Y_wave
@@ -1247,8 +1048,7 @@ function get_last_wave_ref_for_VP(wave_last_Y_wave,wave_last_X_wave)
 
 	wave wave_last_Y_wave =TraceNameToWaveRef("",name_last_mImZ_wave)
 	
-	string name_last_ReZ_wave =replaceString("_CPS",GetWavesDataFolder(wave_last_Y_wave, 2),"_BE")
-	wave wave_last_X_wave =$(name_last_ReZ_wave)
+	Wave wave_last_X_wave=XWaveRefFromTrace("",name_last_mImZ_wave)
 end
 
 
@@ -1289,9 +1089,9 @@ function Load_LEET_LEET_der_LEIPS()
 	SetAxis right *,right_max*1.2
 
 	
-	variable index_Y_max=get_index_from_value(Y_wave_LEET_der,left_max)
-	Cursor A, $(stringfromlist(1, tracenameList("",";",1+4))),index_Y_max-7
-	Cursor B, $(stringfromlist(1, tracenameList("",";",1+4))),index_Y_max+7	
+	variable index_Y_max=VP_PeakIndex(Y_wave_LEET_der)
+	Cursor/P A, $(stringfromlist(1, tracenameList("",";",1+4))),VP_ClampPoint(index_Y_max-7,numpnts(Y_wave_LEET_der))
+	Cursor/P B, $(stringfromlist(1, tracenameList("",";",1+4))),VP_ClampPoint(index_Y_max+7,numpnts(Y_wave_LEET_der))
 	
 end
 
@@ -1338,15 +1138,41 @@ function graph_style_LEET_LEETder_LEIPS()
 end
 
 function fitgauss_forEvac_VP()
-	variable index =1
-	Make/D/O/N=4 root:Macro_VP:W_coef_Epeak_LEET_der
-	wave wave_coef = root:Macro_VP:W_coef_Epeak_LEET_der
-	CurveFit/NTHR=0 gauss,kwCWave=wave_coef CsrWaveRef(A)[pcsr(A), pcsr(B)] /X=CsrXWaveRef(A) /D
-	string fitname = "fit_" + nameofwave(CsrWaveRef(A))
-	ModifyGraph rgb($fitname)=(65535,0,0)
-	ModifyGraph hideTrace($fitname)=0
-
-	Calc_Evac_VP() 
+	Variable p1,p2
+	if (VP_ValidateCursors("A","B",5,p1,p2)<0)
+		Abort "LEET peak fit requires five finite points on the same source Y/X trace."
+	endif
+	Wave source=CsrWaveRef(A)
+	Wave/Z sourceX=CsrXWaveRef(A)
+	Make/FREE/D/N=4 coefficients
+	Variable V_fitError=0,V_fitQuitReason=0
+	if (WaveExists(sourceX))
+		CurveFit/Q/N gauss,kwCWave=coefficients source[p1,p2] /X=sourceX
+	else
+		CurveFit/Q/N gauss,kwCWave=coefficients source[p1,p2]
+	endif
+	if (V_fitError || V_fitQuitReason || numtype(coefficients[0]) || numtype(coefficients[1]) || numtype(coefficients[2]) || numtype(coefficients[3]) || coefficients[3]==0)
+		Abort "LEET peak fit failed. Existing Evac and coefficients were preserved."
+	endif
+	Duplicate/O coefficients,root:Macro_VP:W_coef_Epeak_LEET_der
+	Wave stored=root:Macro_VP:W_coef_Epeak_LEET_der
+	Note/K stored,"VP_source="+GetWavesDataFolder(source,2)+";VP_kind=LEET_peak;"
+	DFREF folder=GetWavesDataFolderDFR(source)
+	String fitname=CleanupName("fit_"+NameOfWave(source),0)
+	Variable xmin=pnt2x(source,p1),xmax=pnt2x(source,p2)
+	if (WaveExists(sourceX))
+		xmin=sourceX[p1]; xmax=sourceX[p2]
+	endif
+	Make/D/O/N=200 folder:$fitname
+	Wave fit=folder:$fitname
+	SetScale/I x xmin,xmax,"",fit
+	fit=coefficients[0]+coefficients[1]*exp(-((x-coefficients[2])/coefficients[3])^2)
+	Note/K fit,"VP_source="+GetWavesDataFolder(source,2)+";VP_kind=LEET_peak;"
+	if (WhichListItem(fitname,TraceNameList("",";",1))<0)
+		AppendToGraph fit
+	endif
+	ModifyGraph rgb($fitname)=(65535,0,0),hideTrace($fitname)=0
+	Calc_Evac_VP()
 End
 
 Function ButtonProc_fitting_EpeakofLEETder_VP(ctrlName) : ButtonControl
@@ -1358,7 +1184,12 @@ Function Calc_Evac_VP()
 	NVAR type_bandpass=root:Macro_VP:type_bandpass_filter
 	wave W_coef = root:Macro_VP:W_coef_Epeak_LEET_der
 	NVAR Evac_LEET_der=root:Macro_VP:Evac_LEET_der
+	if (numpnts(W_coef)<3 || numtype(W_coef[2]))
+		Abort "A valid LEET peak fit is required."
+	endif
 	Evac_LEET_der =get_energy_of_bandpassfilter(type_bandpass)+W_coef[2]
+	Variable/G root:Macro_VP:VP_Evac_valid=1
+	String/G root:Macro_VP:VP_Evac_source=StringByKey("VP_source",note(W_coef),"=",";")
 End
 
 
@@ -1453,9 +1284,11 @@ function convert_Vbias_to_Evac_and_draw_graph(variable order_of_waves)
 	
 	wave wave_Y_axis =TraceNameToWaveRef("",name_of_Yaxis)
 	
-	string name_of_X_axis =replaceString("_CPS",GetWavesDataFolder(wave_Y_axis, 2),"_BE")
-	
-	wave wave_X_axis =$(name_of_X_axis)
+	Wave/Z wave_X_axis=XWaveRefFromTrace("",name_of_Yaxis)
+	if (!WaveExists(wave_X_axis))
+		Abort "Selected spectrum has no explicit X wave."
+	endif
+	String name_of_X_axis=GetWavesDataFolder(wave_X_axis,2)
 	
 	string name_of_X_axis_vsEvac =name_of_X_axis+"_vsEvac"
 	duplicate/O wave_X_axis,$(name_of_X_axis_vsEvac)
@@ -1771,12 +1604,8 @@ end
 
 function initialize_UPS_analysis_VP()
 	Newdatafolder/O root:Macro_VP:UPS_analysis
-	Make/O/N=4 root:Macro_VP:UPS_analysis:Voltage_UPS_wave={-10,-7,-5,0}
-	Make/O/N=4 root:Macro_VP:UPS_analysis:EVBM_UPS_wave={0,0,0,0}
-	Make/O/N=3 root:Macro_VP:UPS_analysis:Ecutoff_UPS_wave={0,0,0}
-	Make/O/N=3 root:Macro_VP:UPS_analysis:IP_UPS_wave={0,0,0}
-	Make/O/N=3 root:Macro_VP:UPS_analysis:Voltage_for_IP_UPS_wave={-10,-7,-5}
-	
+	VP_InitTables()
+
 	wave Voltage_UPS_wave=root:Macro_VP:UPS_analysis:Voltage_UPS_wave
 	wave EVBM_UPS_wave=root:Macro_VP:UPS_analysis:EVBM_UPS_wave
 	wave Ecutoff_UPS_wave=root:Macro_VP:UPS_analysis:Ecutoff_UPS_wave
@@ -1794,7 +1623,6 @@ function fit_UPS_analysis_VP()
 	wave Ecutoff_UPS_wave=root:Macro_VP:UPS_analysis:Ecutoff_UPS_wave
 	wave IP_UPS_wave=root:Macro_VP:UPS_analysis:IP_UPS_wave
 	wave Voltage_for_IP_UPS_wave =root:Macro_VP:UPS_analysis:Voltage_for_IP_UPS_wave
-	Voltage_for_IP_UPS_wave =Voltage_UPS_wave
 		
 	Make/O/WAVE/N=5 root:Macro_VP:wave_UPS_analysis
 	Wave/wave wave_UPS_analysis =root:Macro_VP:wave_UPS_analysis
@@ -1875,11 +1703,30 @@ end
 
 
 function fitting_UPSanalysis(wave wave_y, wave wave_x)
-	Make/D/O/N=2 root:Macro_VP:UPS_analysis:wave_coef
-	wave wave_coef = root:Macro_VP:UPS_analysis:wave_coef
-	CurveFit/NTHR=0/X=1 line,kwCWave=root:Macro_VP:UPS_analysis:wave_coef wave_y /X=wave_x /D
+	Make/FREE/D/N=0 fitX,fitY
+	if (VP_FinitePairs(wave_y,wave_x,fitY,fitX)<3)
+		Print "Skipped bias fit: at least three finite measurement pairs are required."
+		return -1
+	endif
+	Make/FREE/D/N=2 wave_coef
+	Variable V_fitError=0
+	CurveFit/Q/N line,kwCWave=wave_coef fitY /X=fitX
+	if (V_fitError)
+		return -1
+	endif
+	Duplicate/O wave_coef,root:Macro_VP:UPS_analysis:wave_coef
+	DFREF folder=GetWavesDataFolderDFR(wave_y)
+	String fitName=CleanupName("fit_"+NameOfWave(wave_y),0)
+	Variable xmin=WaveMin(fitX),xmax=WaveMax(fitX)
+	Make/D/O/N=2 folder:$fitName
+	Wave fit=folder:$fitName
+	SetScale/I x xmin,xmax,"",fit
+	fit=wave_coef[0]+wave_coef[1]*x
+	if (WhichListItem(fitName,TraceNameList("",";",1))<0)
+		AppendToGraph fit
+	endif
 	TextBox/C/N=text_fit/F=0/A=MC/X=9.25/Y=-32.94 "y = "+num2str(round(wave_coef[1]*1000)*0.001)+"x + "+num2str(round(wave_coef[0]*1000)*0.001)+ " eV"
-
+	return 0
 end
 
 
@@ -1907,41 +1754,41 @@ End
 
 function put_cursor_for_VB_fitting()
 	showinfo/CP={0,1}
-	Cursor A, $(stringfromlist(0, tracenameList("",";",1+4))),900
-	Cursor B, $(stringfromlist(0, tracenameList("",";",1+4))),960
-	Cursor C, $(stringfromlist(0, tracenameList("",";",1+4))),1500
-	Cursor D, $(stringfromlist(0, tracenameList("",";",1+4))),1800
+	VP_PlaceCursor("A",0,900)
+	VP_PlaceCursor("B",0,960)
+	VP_PlaceCursor("C",0,1500)
+	VP_PlaceCursor("D",0,1800)
 end
 
 
 function put_cursor_for_IP_fitting()
 	showinfo/CP={0,1,2,3}
-	Cursor A, $(stringfromlist(0, tracenameList("",";",1+4))),1800
-	Cursor B, $(stringfromlist(0, tracenameList("",";",1+4))),1900
-	Cursor C, $(stringfromlist(0, tracenameList("",";",1+4))),2400
-	Cursor D, $(stringfromlist(0, tracenameList("",";",1+4))),2800
-	Cursor E, $(stringfromlist(0, tracenameList("",";",1+4))),780
-	Cursor F, $(stringfromlist(0, tracenameList("",";",1+4))),800
-	Cursor G, $(stringfromlist(0, tracenameList("",";",1+4))),300
-	Cursor H, $(stringfromlist(0, tracenameList("",";",1+4))),500
+	VP_PlaceCursor("A",0,1800)
+	VP_PlaceCursor("B",0,1900)
+	VP_PlaceCursor("C",0,2400)
+	VP_PlaceCursor("D",0,2800)
+	VP_PlaceCursor("E",0,780)
+	VP_PlaceCursor("F",0,800)
+	VP_PlaceCursor("G",0,300)
+	VP_PlaceCursor("H",0,500)
 end
 
 
 function put_cursor_for_REELS_fitting()
 	showinfo/CP={0,1}
-	Cursor A, $(stringfromlist(0, tracenameList("",";",1+4))),242
-	Cursor B, $(stringfromlist(0, tracenameList("",";",1+4))),232
-	Cursor C, $(stringfromlist(0, tracenameList("",";",1+4))),264
-	Cursor D, $(stringfromlist(0, tracenameList("",";",1+4))),271
+	VP_PlaceCursor("A",0,242)
+	VP_PlaceCursor("B",0,232)
+	VP_PlaceCursor("C",0,264)
+	VP_PlaceCursor("D",0,271)
 end
 
 
 function put_cursor_for_LEIPS_fitting()
 	showinfo/CP={0,1}
-	Cursor A, $(stringfromlist(0, tracenameList("",";",1+4))),100
-	Cursor B, $(stringfromlist(0, tracenameList("",";",1+4))),130
-	Cursor C, $(stringfromlist(0, tracenameList("",";",1+4))),5
-	Cursor D, $(stringfromlist(0, tracenameList("",";",1+4))),20
+	VP_PlaceCursor("A",0,100)
+	VP_PlaceCursor("B",0,130)
+	VP_PlaceCursor("C",0,5)
+	VP_PlaceCursor("D",0,20)
 end
 
 
@@ -2112,13 +1959,17 @@ Function FitEF_KE_AB(name_savedata, name_of_coef, hv)
 	String name_of_coef
 	Variable hv
 
+	Variable checkedP1,checkedP2
+	if (VP_ValidateCursors("A","B",6,checkedP1,checkedP2)<0)
+		Abort "EF fitting requires at least six finite points on the same source Y/X trace."
+	endif
 	DFREF data_folder
 
 	String wavelist_in_current_graph = TraceNameList("", ";", 1)
 	wavelist_in_current_graph = ReplaceString("'", wavelist_in_current_graph, "")
 
-	Wave Ywave = CsrWaveRef(A)
-	Wave YwaveB = CsrWaveRef(B)
+	Wave/Z Ywave = CsrWaveRef(A)
+	Wave/Z YwaveB = CsrWaveRef(B)
 
 	if (!WaveExists(Ywave) || !WaveExists(YwaveB))
 		Abort "Cursor A and B must be placed on the graph."
@@ -2161,8 +2012,7 @@ Function FitEF_KE_AB(name_savedata, name_of_coef, hv)
 	Variable yMin = V_min
 	Variable yMax = V_max
 
-	Make/D/O/N=5 data_folder:$(name_of_coef)
-	Wave wave_coef = data_folder:$(name_of_coef)
+	Make/FREE/D/N=5 wave_coef
 
 	wave_coef[0] = yMin
 	wave_coef[1] = 0
@@ -2170,12 +2020,19 @@ Function FitEF_KE_AB(name_savedata, name_of_coef, hv)
 	wave_coef[3] = (xMin + xMax) / 2
 	wave_coef[4] = 0.10
 
+	Variable V_fitError=0,V_fitQuitReason=0
 	if (flgX)
-		FuncFit/Q EFStep_KE wave_coef Ywave[p1, p2] /X=Xwave /D
+		FuncFit/Q EFStep_KE wave_coef Ywave[p1, p2] /X=Xwave
 	else
-		FuncFit/Q EFStep_KE wave_coef Ywave[p1, p2] /D
+		FuncFit/Q EFStep_KE wave_coef Ywave[p1, p2]
 	endif
 
+	if (V_fitError || V_fitQuitReason || numtype(wave_coef[3]) || numtype(wave_coef[4]) || wave_coef[4]==0)
+		Abort "EF fit failed; no EF result was published."
+	endif
+
+	Duplicate/O wave_coef,data_folder:$(name_of_coef)
+	Note/K data_folder:$(name_of_coef),"VP_source="+GetWavesDataFolder(Ywave,2)+";VP_kind=FitEF_KE_AB;"
 	Variable nFit = 400
 	Make/D/O/N=(nFit) data_folder:$(name_savedata)
 	Make/D/O/N=(nFit) data_folder:$(name_savedata + "_x")
@@ -2214,13 +2071,17 @@ Function FitEF_BE_AB(name_savedata, name_of_coef)
 	String name_savedata
 	String name_of_coef
 
+	Variable checkedP1,checkedP2
+	if (VP_ValidateCursors("A","B",6,checkedP1,checkedP2)<0)
+		Abort "EF fitting requires at least six finite points on the same source Y/X trace."
+	endif
 	DFREF data_folder
 
 	String wavelist_in_current_graph = TraceNameList("", ";", 1)
 	wavelist_in_current_graph = ReplaceString("'", wavelist_in_current_graph, "")
 
-	Wave Ywave = CsrWaveRef(A)
-	Wave YwaveB = CsrWaveRef(B)
+	Wave/Z Ywave = CsrWaveRef(A)
+	Wave/Z YwaveB = CsrWaveRef(B)
 
 	if (!WaveExists(Ywave) || !WaveExists(YwaveB))
 		Abort "Cursor A and B must be placed on the graph."
@@ -2263,8 +2124,7 @@ Function FitEF_BE_AB(name_savedata, name_of_coef)
 	Variable yMin = V_min
 	Variable yMax = V_max
 
-	Make/D/O/N=5 data_folder:$(name_of_coef)
-	Wave wave_coef = data_folder:$(name_of_coef)
+	Make/FREE/D/N=5 wave_coef
 
 	wave_coef[0] = yMin
 	wave_coef[1] = 0
@@ -2272,12 +2132,19 @@ Function FitEF_BE_AB(name_savedata, name_of_coef)
 	wave_coef[3] = (xMin + xMax) / 2
 	wave_coef[4] = 0.10
 
+	Variable V_fitError=0,V_fitQuitReason=0
 	if (flgX)
-		FuncFit/Q EFStep_BE wave_coef Ywave[p1, p2] /X=Xwave /D
+		FuncFit/Q EFStep_BE wave_coef Ywave[p1, p2] /X=Xwave
 	else
-		FuncFit/Q EFStep_BE wave_coef Ywave[p1, p2] /D
+		FuncFit/Q EFStep_BE wave_coef Ywave[p1, p2]
 	endif
 
+	if (V_fitError || V_fitQuitReason || numtype(wave_coef[3]) || numtype(wave_coef[4]) || wave_coef[4]==0)
+		Abort "EF fit failed; no EF result was published."
+	endif
+
+	Duplicate/O wave_coef,data_folder:$(name_of_coef)
+	Note/K data_folder:$(name_of_coef),"VP_source="+GetWavesDataFolder(Ywave,2)+";VP_kind=FitEF_BE_AB;"
 	Variable nFit = 400
 	Make/D/O/N=(nFit) data_folder:$(name_savedata)
 	Make/D/O/N=(nFit) data_folder:$(name_savedata + "_x")
@@ -2309,7 +2176,7 @@ End
 Function ButtonProc_FitEF_KE_AB(ctrlName) : ButtonControl
 	String ctrlName
 
-	Wave Ywave = CsrWaveRef(A)
+	Wave/Z Ywave = CsrWaveRef(A)
 	if (!WaveExists(Ywave))
 		Abort "Cursor A must be placed on the target wave."
 	endif
@@ -2322,11 +2189,534 @@ End
 Function ButtonProc_FitEF_BE_AB(ctrlName) : ButtonControl
 	String ctrlName
 
-	Wave Ywave = CsrWaveRef(A)
+	Wave/Z Ywave = CsrWaveRef(A)
 	if (!WaveExists(Ywave))
 		Abort "Cursor A must be placed on the target wave."
 	endif
 
 	String baseName = NameOfWave(Ywave)
 	FitEF_BE_AB(baseName + "_EF_fit_BE", "coef_EF_BE")
+End
+// v8.3.9 safety helpers. One experiment remains one shared analysis.
+Function VP_InitAnalysis()
+	NewDataFolder/O root:Macro_VP
+	NewDataFolder/O root:Macro_VP:UPS_analysis
+	// Detect legacy state before creating defaults; never reset an existing experiment.
+	NVAR/Z oldVBM=root:Macro_VP:VBM_UPS
+	NVAR/Z oldCut=root:Macro_VP:Ecutoff_UPS
+	Variable legacy=NVAR_Exists(oldVBM) && NVAR_Exists(oldCut)
+	String names="plotn;type_bandpass_filter;Evac_LEET_der;No_of_LEIPS_wave;EF_minus_EVBM_UPSLEIPS;IP_UPS;EA_LEIPS;VBM_UPS;Ecutoff_UPS;IP_UPSLEIPS;EA_UPSLEIPS;Eg_REELS"
+	Variable i
+	for (i=0;i<ItemsInList(names);i+=1)
+		NVAR/Z value=$("root:Macro_VP:"+StringFromList(i,names))
+		if (!NVAR_Exists(value))
+			Variable/G $("root:Macro_VP:"+StringFromList(i,names))=0
+		endif
+	endfor
+	NVAR bandpass=root:Macro_VP:type_bandpass_filter, order=root:Macro_VP:No_of_LEIPS_wave
+	if (!legacy)
+		bandpass=1
+		order=2
+		Variable/G root:Macro_VP:VP_state_version=1
+		Variable/G root:Macro_VP:VP_VBM_valid=0
+		Variable/G root:Macro_VP:VP_Ecut_valid=0
+	endif
+	SVAR/Z xl=root:Macro_VP:Xlist, yl=root:Macro_VP:Ylist, sample=root:Macro_VP:UPS_analysis:sample_name
+	if (!SVAR_Exists(xl))
+		String/G root:Macro_VP:Xlist=""
+	endif
+	if (!SVAR_Exists(yl))
+		String/G root:Macro_VP:Ylist=""
+	endif
+	if (!SVAR_Exists(sample))
+		String/G root:Macro_VP:UPS_analysis:sample_name="Li\B10\MGeP\B2\MS\B12\M"
+	endif
+	if (!WaveExists(root:Macro_VP:W_coef_Epeak_LEET_der))
+		Make/D/N=4 root:Macro_VP:W_coef_Epeak_LEET_der=NaN
+	endif
+End
+
+Function VP_IPReady()
+	NVAR/Z state=root:Macro_VP:VP_state_version
+	NVAR/Z vbm=root:Macro_VP:VBM_UPS, cutoff=root:Macro_VP:Ecutoff_UPS
+	if (!NVAR_Exists(vbm) || !NVAR_Exists(cutoff))
+		return 0
+	endif
+	if (numtype(vbm) || numtype(cutoff))
+		return 0
+	endif
+	if (!NVAR_Exists(state))
+		return 1 // legacy shared globals are deliberately accepted
+	endif
+	NVAR/Z vbmValid=root:Macro_VP:VP_VBM_valid, cutValid=root:Macro_VP:VP_Ecut_valid
+	if (!NVAR_Exists(vbmValid) || !NVAR_Exists(cutValid))
+		return 0
+	endif
+	return vbmValid==1 && cutValid==1
+End
+
+Function VP_RecordResult(source,kind)
+	Wave source
+	Variable kind
+	// A first recomputation in a legacy experiment retains the other existing result.
+	NVAR/Z state=root:Macro_VP:VP_state_version
+	if (!NVAR_Exists(state))
+		Variable/G root:Macro_VP:VP_state_version=1
+		Variable/G root:Macro_VP:VP_VBM_valid=1
+		Variable/G root:Macro_VP:VP_Ecut_valid=1
+	endif
+	if (kind==1)
+		Variable/G root:Macro_VP:VP_VBM_valid=1
+		String/G root:Macro_VP:VP_VBM_source=GetWavesDataFolder(source,2)
+	else
+		Variable/G root:Macro_VP:VP_Ecut_valid=1
+		String/G root:Macro_VP:VP_Ecut_source=GetWavesDataFolder(source,2)
+	endif
+End
+
+Function VP_InitTables()
+	NewDataFolder/O root:Macro_VP
+	NewDataFolder/O root:Macro_VP:UPS_analysis
+	if (!WaveExists(root:Macro_VP:UPS_analysis:Voltage_UPS_wave))
+		Make/D/N=4 root:Macro_VP:UPS_analysis:Voltage_UPS_wave={-10,-7,-5,0}
+	endif
+	if (!WaveExists(root:Macro_VP:UPS_analysis:Voltage_for_IP_UPS_wave))
+		Make/D/N=3 root:Macro_VP:UPS_analysis:Voltage_for_IP_UPS_wave={-10,-7,-5}
+	endif
+	String names="EVBM_UPS_wave;Ecutoff_UPS_wave;IP_UPS_wave"
+	Variable i,n
+	for (i=0;i<3;i+=1)
+		String path="root:Macro_VP:UPS_analysis:"+StringFromList(i,names)
+		if (!WaveExists($path))
+			n=SelectNumber(i==0,3,4)
+			Make/D/N=(n) $path=NaN
+		endif
+	endfor
+End
+
+// Parse all regions before the caller creates any published numeric waves.
+// Five nonempty header rows; row 3 contains the original region name.
+Function VP_ParseBlocks(rows,outX,outY,regions,starts,counts)
+	Wave/T rows,regions
+	Wave outX,outY,starts,counts
+	Redimension/N=0 outX,outY,regions,starts,counts
+	Variable i=0,first,last,n,j,x,y,offset=0,block=0,matched
+	String line
+	for (;i<numpnts(rows);)
+		if (strlen(TrimString(rows[i]))==0)
+			i+=1
+			continue
+		endif
+		first=i
+		for (;i<numpnts(rows);i+=1)
+			if (strlen(TrimString(rows[i]))==0)
+				break
+			endif
+		endfor
+		last=i
+		n=last-first-5
+		if (n<2 || strlen(TrimString(rows[first+2]))==0)
+			return -1
+		endif
+		// A full finite X,Y pair is a data row, never one of the five headers.
+		// Numeric scalars and labelled instrument metadata remain valid headers.
+		for (j=first;j<first+5;j+=1)
+			line=TrimString(rows[j])
+			if (ItemsInList(line,",")!=2)
+				continue
+			endif
+			if (VP_NumberField(StringFromList(0,line,",")) && VP_NumberField(StringFromList(1,line,",")))
+				x=NaN; y=NaN
+				sscanf line,"%f , %f",x,y
+				if (V_flag==2 && numtype(x)==0 && numtype(y)==0)
+					return -1
+				endif
+			endif
+		endfor
+		Redimension/N=(offset+n) outX,outY
+		for (j=0;j<n;j+=1)
+			line=TrimString(rows[first+5+j])
+			if (ItemsInList(line,",")!=2)
+				return -1
+			endif
+			// sscanf must consume both finite numbers. Strict numeric fields reject trailing garbage.
+			if (!VP_NumberField(StringFromList(0,line,",")) || !VP_NumberField(StringFromList(1,line,",")))
+				return -1
+			endif
+			x=NaN; y=NaN
+			sscanf line,"%f,%f",x,y
+			matched=V_flag
+			if (matched!=2 || numtype(x) || numtype(y))
+				return -1
+			endif
+			outX[offset+j]=x
+			outY[offset+j]=y
+		endfor
+		Redimension/N=(block+1) regions,starts,counts
+		regions[block]=rows[first+2]
+		starts[block]=offset
+		counts[block]=n
+		offset+=n
+		block+=1
+	endfor
+	return SelectNumber(block>0,-1,0)
+End
+
+Function VP_NumberField(field)
+	String field
+	field=TrimString(field)
+	return GrepString(field,"^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$")
+End
+
+Function VP_ImportBlocks(rows,prefix,derivative,showGraphs)
+	Wave/T rows
+	String prefix
+	Variable derivative,showGraphs
+	Make/FREE/D/N=0 xx,yy,starts,counts
+	Make/FREE/T/N=0 regions
+	if (VP_ParseBlocks(rows,xx,yy,regions,starts,counts)<0)
+		return -1
+	endif
+	SVAR/Z xl=root:Macro_VP:Xlist, yl=root:Macro_VP:Ylist
+	Variable i,n,first
+	String element,xname,yname
+	Struct Rect position
+	for (i=0;i<numpnts(regions);i+=1)
+		element=regions[i]
+		if (derivative==1)
+			element+="_der"
+		endif
+		xname=VP_UniqueWaveName(prefix+"_"+element+"_BE")
+		Make/D/N=(counts[i]) $xname
+		Wave xwave=$xname
+		yname=VP_UniqueWaveName(prefix+"_"+element+"_CPS")
+		Make/D/N=(counts[i]) $yname
+		Wave ywave=$yname
+		first=starts[i]
+		xwave=xx[first+p]
+		ywave=yy[first+p]
+		if (SVAR_Exists(xl) && SVAR_Exists(yl))
+			xl=AddListItem(GetWavesDataFolder(xwave,2),xl,";",Inf)
+			yl=AddListItem(GetWavesDataFolder(ywave,2),yl,";",Inf)
+		endif
+		if (showGraphs)
+			calc_graph_position(position)
+			Display/W=(position.left,position.top,position.right,position.bottom) ywave vs xwave
+			if (derivative<0)
+				graphstyle_VP()
+			else
+				graph_style_LEET_VP()
+			endif
+			TextBox/C/N=text0/F=0/A=LC/X=3/Y=40 "\f01"+element
+		endif
+	endfor
+	return 0
+End
+
+// The returned paths, not reconstructed header labels, are the import's X/Y mapping.
+Function VP_ValidateCasa(rows,first,cols)
+	Wave/T rows
+	Variable &first,&cols
+	Variable i,j,n=numpnts(rows)-8
+	String header,field
+	first=-1
+	if (n<2)
+		return -1
+	endif
+	header=rows[7]
+	cols=ItemsInList(header,",")
+	for (i=0;i<cols;i+=1)
+		field=ReplaceString("\"",TrimString(StringFromList(i,header,",")),"")
+		field=ReplaceString(" ",field,"")
+		if (cmpstr(field,"B.E.")==0)
+			first=i
+			break
+		endif
+	endfor
+	if (first<0 || first>=cols-1)
+		return -1
+	endif
+	// Complete numeric validation happens before any published wave creation.
+	for (j=8;j<numpnts(rows);j+=1)
+		if (ItemsInList(rows[j],",")!=cols)
+			return -1
+		endif
+		for (i=first;i<cols;i+=1)
+			field=StringFromList(i,rows[j],",")
+			if (!VP_NumberField(field) || numtype(str2num(field)))
+				return -1
+			endif
+		endfor
+	endfor
+	return 0
+End
+
+Function VP_ImportCasa(rows,prefix,names)
+	Wave/T rows
+	String prefix,&names
+	Variable i,first,cols,n=numpnts(rows)-8
+	String header="",field,base,path
+	names=""
+	if (VP_ValidateCasa(rows,first,cols)<0)
+		return -1
+	endif
+	header=rows[7]
+	for (i=first;i<cols;i+=1)
+		field=ReplaceString("\"",StringFromList(i,header,","),"")
+		field=ReplaceString(" ",field,"")
+		field=ReplaceString(".",field,"")
+		base=CleanupName(prefix+"_"+field,0)
+		path=VP_UniqueWaveName(base)
+		Make/D/N=(n) $path
+		Wave output=$path
+		output=str2num(StringFromList(i,rows[p+8],","))
+		names=AddListItem(GetWavesDataFolder(output,2),names,";",Inf)
+	endfor
+	return 0
+End
+
+Function VP_ClampPoint(index,n)
+	Variable index,n
+	return max(0,min(n-1,round(index)))
+End
+
+Function VP_PeakIndex(ywave)
+	Wave ywave
+	Variable i,best=-1,value=-Inf
+	for (i=0;i<numpnts(ywave);i+=1)
+		if (numtype(ywave[i])==0 && ywave[i]>value)
+			best=i
+			value=ywave[i]
+		endif
+	endfor
+	return best
+End
+
+Function VP_ValidateCursors(first,second,minimum,p1,p2)
+	String first,second
+	Variable minimum,&p1,&p2
+	Wave/Z ya=CsrWaveRef($first), yb=CsrWaveRef($second)
+	Wave/Z xa=CsrXWaveRef($first), xb=CsrXWaveRef($second)
+	if (!WaveExists(ya) || !WaveExists(yb))
+		return -1
+	endif
+	if (!WaveRefsEqual(ya,yb) || cmpstr(CsrInfo($first),"")==0 || cmpstr(CsrInfo($second),"")==0)
+		return -1
+	endif
+	if (WaveExists(xa)!=WaveExists(xb))
+		return -1
+	endif
+	if (WaveExists(xa))
+		if (!WaveRefsEqual(xa,xb))
+			return -1
+		endif
+	endif
+	// Identical Y waves may occur as multiple traces; require identical trace too.
+	if (cmpstr(StringByKey("TNAME",CsrInfo($first)),StringByKey("TNAME",CsrInfo($second)))!=0)
+		return -1
+	endif
+	if (NumberByKey("ISFREE",CsrInfo($first)) || NumberByKey("ISFREE",CsrInfo($second)))
+		return -1
+	endif
+	p1=min(pcsr($first),pcsr($second))
+	p2=max(pcsr($first),pcsr($second))
+	if (p1<0 || p2>=numpnts(ya) || p2-p1+1<minimum)
+		return -1
+	endif
+	Variable i,x,xmin=Inf,xmax=-Inf
+	for (i=p1;i<=p2;i+=1)
+		x=pnt2x(ya,i)
+		if (WaveExists(xa))
+			if (i>=numpnts(xa))
+				return -1
+			endif
+			x=xa[i]
+		endif
+		if (numtype(ya[i]) || numtype(x))
+			return -1
+		endif
+		xmin=min(xmin,x)
+		xmax=max(xmax,x)
+	endfor
+	if (minimum>1 && xmax<=xmin)
+		return -1
+	endif
+	return 0
+End
+
+Function VP_StoreLine(source,coefficients,kind,[sourceX])
+	Wave source,coefficients
+	Variable kind
+	Wave/Z sourceX
+	DFREF folder=GetWavesDataFolderDFR(source)
+	String suffix=SelectString(kind==3 || kind==4,"VBM","Ecut")
+	String role=SelectString(kind==1 || kind==3,"BG","edge")
+	String name="coef_"+role+"_"+suffix
+	Duplicate/O coefficients,folder:$name
+	Wave stored=folder:$name
+	String xpath="scaled:"+num2str(DimOffset(source,0))+":"+num2str(DimDelta(source,0))
+	if (!ParamIsDefault(sourceX) && WaveExists(sourceX))
+		xpath=GetWavesDataFolder(sourceX,2)
+	endif
+	Note/K stored,"VP_source="+GetWavesDataFolder(source,2)+";VP_kind="+num2str(kind)+";VP_xsource="+xpath+";"
+	// Compatibility aliases are the last successful result, never calculation fallback.
+	Duplicate/O stored,folder:$("coef_"+role)
+End
+
+Function VP_CoefMatches(coefficients,source,kind)
+	Wave/Z coefficients,source
+	Variable kind
+	if (!WaveExists(coefficients) || !WaveExists(source))
+		return 0
+	endif
+	if (numpnts(coefficients)!=2)
+		return 0
+	endif
+	Variable actualKind=NumberByKey("VP_kind",note(coefficients),"=",";")
+	// A constant REELS background is a VBM background, but retains its original kind.
+	return cmpstr(StringByKey("VP_source",note(coefficients),"=",";"),GetWavesDataFolder(source,2))==0 && (actualKind==kind || (kind==2 && actualKind==5))
+End
+
+Function/WAVE VP_ResultSource(kind)
+	Variable kind
+	String first=SelectString(kind==2,"A","E"), second=SelectString(kind==2,"C","G")
+	Variable edgeKind=SelectNumber(kind==2,1,3), bgKind=SelectNumber(kind==2,2,4)
+	Wave/Z cursorSource=CsrWaveRef($first)
+	if (!WaveExists(cursorSource))
+		Wave/Z cursorSource=CsrWaveRef($second)
+	endif
+	if (WaveExists(cursorSource))
+		return cursorSource
+	endif
+	// Without a cursor accept only one unambiguous source with matching fit provenance.
+	String traces=TraceNameList("",";",1),suffix=SelectString(kind==2,"VBM","Ecut")
+	Wave/Z selected=$""
+	Variable i
+	for (i=0;i<ItemsInList(traces);i+=1)
+		Wave/Z candidate=TraceNameToWaveRef("",StringFromList(i,traces))
+		if (!WaveExists(candidate) || strlen(StringByKey("VP_source",note(candidate),"=",";")))
+			continue
+		endif
+		DFREF folder=GetWavesDataFolderDFR(candidate)
+		Wave/Z edge=folder:$("coef_edge_"+suffix), bg=folder:$("coef_BG_"+suffix)
+		if (VP_CoefMatches(edge,candidate,edgeKind) && VP_CoefMatches(bg,candidate,bgKind))
+			if (WaveExists(selected) && !WaveRefsEqual(selected,candidate))
+				return $""
+			endif
+			Wave selected=candidate
+		endif
+	endfor
+	return selected
+End
+
+Function VP_Intersection(edge,bg)
+	Wave/Z edge,bg
+	if (!WaveExists(edge) || !WaveExists(bg))
+		return NaN
+	endif
+	if (numpnts(edge)!=2 || numpnts(bg)!=2)
+		return NaN
+	endif
+	if (numtype(edge[0]) || numtype(edge[1]) || numtype(bg[0]) || numtype(bg[1]))
+		return NaN
+	endif
+	Variable denominator=bg[1]-edge[1]
+	if (abs(denominator)<=1e-12*max(1,max(abs(bg[1]),abs(edge[1]))))
+		return NaN
+	endif
+	Variable result=(edge[0]-bg[0])/denominator
+	if (numtype(result))
+		return NaN
+	endif
+	return result
+End
+
+Function VP_FinitePairs(sourceY,sourceX,outY,outX)
+	Wave sourceY,sourceX,outY,outX
+	Variable i,n=0
+	Redimension/N=0 outY,outX
+	for (i=0;i<min(numpnts(sourceY),numpnts(sourceX));i+=1)
+		if (numtype(sourceY[i]) || numtype(sourceX[i]))
+			continue
+		endif
+		Redimension/N=(n+1) outY,outX
+		outY[n]=sourceY[i]
+		outX[n]=sourceX[i]
+		n+=1
+	endfor
+	return n
+End
+
+Function VP_PlaceCursor(cursorName,traceIndex,index)
+	String cursorName
+	Variable traceIndex,index
+	String trace=StringFromList(traceIndex,TraceNameList("",";",5))
+	Wave/Z source=TraceNameToWaveRef("",trace)
+	if (!WaveExists(source) || numpnts(source)<1)
+		return -1
+	endif
+	Cursor/P $cursorName,$trace,VP_ClampPoint(index,numpnts(source))
+	return 0
+End
+
+Function/S VP_UniqueWaveName(base)
+	String base
+	base=CleanupName(base,0)
+	if (CheckName(base,1)==0)
+		return base
+	endif
+	return UniqueName(base,1,0)
+End
+
+Function VP_ValidateCasaRegions(rows,bounds)
+	Wave/T rows
+	Wave bounds
+	Variable region,first,cols
+	if (numpnts(bounds)<2)
+		return -1
+	endif
+	for (region=0;region<numpnts(bounds)-1;region+=1)
+		if (numtype(bounds[region]) || numtype(bounds[region+1]))
+			return -1
+		endif
+		if (bounds[region]<0 || bounds[region+1]>numpnts(rows) || bounds[region+1]-bounds[region]<10)
+			return -1
+		endif
+		Duplicate/FREE/RMD=[bounds[region],bounds[region+1]-1] rows,block
+		if (VP_ValidateCasa(block,first,cols)<0)
+			return -1
+		endif
+	endfor
+	return 0
+End
+
+// Reserve the fit suffix and numeric uniqueness suffix within Igor8's 255-byte limit.
+// Only a matching fit output may be reused; a measured source is never a destination.
+Function/S VP_FitCurveName(source,suffix,kind)
+	Wave source
+	String suffix
+	Variable kind
+	DFREF previous=GetDataFolderDFR()
+	DFREF folder=GetWavesDataFolderDFR(source)
+	SetDataFolder folder
+	String base=CleanupName(NameOfWave(source),0)
+	Variable prefixBytes=max(1,240-strlen(suffix))
+	base=base[0,min(strlen(base),prefixBytes)-1]+suffix
+	Wave/Z candidate=$base
+	Variable reusable=0
+	if (WaveExists(candidate))
+		if (!WaveRefsEqual(candidate,source))
+			String provenance=note(candidate)
+			String sourcePath=StringByKey("VP_source",provenance,"=",";")
+			Wave/Z recordedSource=$sourcePath
+			if (WaveExists(recordedSource))
+				reusable=WaveRefsEqual(recordedSource,source) && cmpstr(sourcePath,GetWavesDataFolder(source,2))==0 && cmpstr(StringByKey("VP_output",provenance,"=",";"),"fit_curve")==0 && NumberByKey("VP_curve_kind",provenance,"=",";")==kind
+			endif
+		endif
+	endif
+	if (!reusable && CheckName(base,1)!=0)
+		base=UniqueName(base,1,0)
+	endif
+	SetDataFolder previous
+	return base
 End

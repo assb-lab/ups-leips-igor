@@ -84,9 +84,12 @@ if (( ${#existing[@]} > 0 )); then
 fi
 
 mv -f -- "$temp_alias" "$alias_path"
-for path in "${existing[@]}"; do
-    if [[ "$path" != "$alias_path" ]]; then
-        rm -f -- "$path"
-    fi
-done
+# Bash 3.2 treats an empty array expansion as unset under nounset.
+if (( ${#existing[@]} > 0 )); then
+    for path in "${existing[@]}"; do
+        if [[ "$path" != "$alias_path" ]]; then
+            rm -f -- "$path"
+        fi
+    done
+fi
 printf 'バージョン: %s\nエイリアス: %s\n参照先: %s\n' "$version" "$alias_path" "$source_ipf"

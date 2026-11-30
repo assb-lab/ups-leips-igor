@@ -5,3 +5,9 @@ __pycache__/
 *.pxt
 *.ibw
 *.itx
+# Measurement inputs and generated results stay local.
+*.[cC][sS][vV]
+/data/
+/results/
+# Only reviewed, sanitized CSV test fixtures may be tracked here.
+!tests/fixtures/*.[cC][sS][vV]

@@ -10,10 +10,10 @@ permissions:
 
 jobs:
   installer:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - name: Check shell syntax
-        run: bash -n scripts/install_igor_alias.sh
+        run: /bin/bash -n scripts/install_igor_alias.sh
       - name: Check installer file handling
         run: python3 -m unittest discover -s tests -v

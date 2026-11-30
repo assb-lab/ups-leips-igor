@@ -1,0 +1,228 @@
+#pragma TextEncoding = "UTF-8"
+#pragma rtGlobals=3
+#pragma rtFunctionErrors=1
+
+// Include after Macro_VersaProbe.ipf in a disposable experiment. No real data needed.
+Function VPT_Assert(condition, message)
+	Variable condition
+	String message
+	if (!condition)
+		Abort "VPT FAIL: "+message
+	endif
+End
+
+Function VPT_Core()
+	DFREF previous=GetDataFolderDFR()
+	SetDataFolder root:
+	String folderName=UniqueName("VPT_CoreData",11,0)
+	NewDataFolder/S $folderName
+	Variable failed=0
+	try
+		VPT_CoreBody(); AbortOnRTE
+	catch
+		failed=1
+		Variable error=GetRTError(1)
+	endtry
+	SetDataFolder previous
+	KillDataFolder $("root:"+folderName)
+	if (failed)
+		Abort "VPT core regressions failed; synthetic data were removed."
+	endif
+	Print "VPT PASS: core synthetic regressions"
+	return 0
+End
+
+Function VPT_CoreBody()
+	Make/FREE/T/N=8 rows={"header1","header2","Region","header4","header5","0,0","1,2","2,4"}
+	Make/FREE/D/N=0 xx, yy, starts, counts
+	Make/FREE/T/N=0 regions
+	VPT_Assert(VP_ParseBlocks(rows,xx,yy,regions,starts,counts)==0,"EOF block")
+	VPT_Assert(numpnts(xx)==3 && xx[0]==0 && yy[0]==0,"valid zero pair")
+	VPT_Assert(cmpstr(regions[0],"Region")==0,"third header row is region")
+	Make/FREE/T/N=7 missingHeader={"header1","header2","Region","header4","0,0","1,2","2,4"}
+	VPT_Assert(VP_ParseBlocks(missingHeader,xx,yy,regions,starts,counts)<0,"four headers must not silently consume first numeric point")
+	Make/FREE/T/N=7 numericMetadata={"header1","1486.6","Region","Pass energy,20","header5","0,0","1,2"}
+	VPT_Assert(VP_ParseBlocks(numericMetadata,xx,yy,regions,starts,counts)==0 && numpnts(xx)==2,"five headers permit numeric scalar and labelled metadata")
+	Make/FREE/T/N=16 multiple={"h1","h2","first","h4","h5","0,0","1,2","","h1","h2","second","h4","h5","2,3","3,4",""}
+	VPT_Assert(VP_ParseBlocks(multiple,xx,yy,regions,starts,counts)==0 && numpnts(regions)==2,"multiple blocks and trailing blank")
+	VPT_Assert(starts[1]==2 && counts[1]==2,"region point boundaries")
+	rows[7]="bad,4"
+	VPT_Assert(VP_ParseBlocks(rows,xx,yy,regions,starts,counts)<0,"malformed pair rejected")
+	Make/D/O/N=1 sentinel={123}
+	VPT_Assert(VP_ImportBlocks(rows,"sentinel",0,0)<0 && sentinel[0]==123,"invalid import preserves old waves")
+	rows[7]="NaN,4"
+	VPT_Assert(VP_ParseBlocks(rows,xx,yy,regions,starts,counts)<0,"nonfinite pair rejected")
+	Redimension/N=6 rows
+	rows[5]="0,0"
+	VPT_Assert(VP_ParseBlocks(rows,xx,yy,regions,starts,counts)<0,"too short spectrum rejected")
+	Make/FREE/D/N=2 edge={2,2}, bg={0,0}
+	VPT_Assert(VP_Intersection(edge,bg)==-1,"finite intersection")
+	bg[1]=2
+	VPT_Assert(numtype(VP_Intersection(edge,bg))==2,"parallel intersection rejected")
+	bg[1]=2+1e-14
+	VPT_Assert(numtype(VP_Intersection(edge,bg))==2,"near parallel intersection rejected")
+	Make/FREE/D/N=4 derivative={1,5,3,0}, intensity={20,10,0,0}
+	VPT_Assert(VP_PeakIndex(derivative)==1,"derivative uses own maximum")
+	VPT_Assert(VP_ClampPoint(-6,4)==0 && VP_ClampPoint(8,4)==3,"cursor bounds")
+	Make/FREE/T/N=11 casa={"h","h","h","h","h","h","h","\" B.E. \",CPS,CPS","0,1,2","1,2,3","2,3,4"}
+	String names1="", names2=""
+	VPT_Assert(VP_ImportCasa(casa,"casa",names1)==0,"Casa import")
+	VPT_Assert(VP_ImportCasa(casa,"casa",names2)==0,"Casa reimport")
+	VPT_Assert(cmpstr(StringFromList(0,names1),StringFromList(0,names2))!=0,"Casa unique X")
+	VPT_Assert(cmpstr(StringFromList(1,names1),StringFromList(2,names1))!=0,"Casa duplicate header uniqueness")
+	Wave casaY=$StringFromList(2,names1)
+	VPT_Assert(casaY[0]==2,"Casa correct column references")
+	Make/FREE/T/N=22 twoCasa
+	twoCasa=casa[mod(p,11)]
+	Make/FREE/D/N=3 casaBounds={0,11,22}
+	VPT_Assert(VP_ValidateCasaRegions(twoCasa,casaBounds)==0,"all Casa regions preflight")
+	twoCasa[18]="energy,CPS,CPS"
+	VPT_Assert(VP_ValidateCasaRegions(twoCasa,casaBounds)<0 && casaY[0]==2,"invalid later Casa region preserves existing data")
+	casa[7]="energy,CPS,CPS"
+	VPT_Assert(VP_ImportCasa(casa,"invalid",names2)<0,"Casa missing B.E. rejected")
+	// Preserve a preexisting legacy generic fit while storing both new fit kinds.
+	Make/D/O/N=2 coef_edge={77,88}, source={0,1}
+	VPT_Assert(!VP_CoefMatches(coef_edge,source,1) && coef_edge[0]==77,"legacy generic unmodified and insufficient provenance")
+	VP_StoreLine(source,edge,1)
+	VP_StoreLine(source,bg,3)
+	Wave vbm=coef_edge_VBM, cutoff=coef_edge_Ecut
+	VPT_Assert(vbm[0]==2 && cutoff[0]==0,"independent fit kinds regardless of order")
+	VPT_Assert(VP_CoefMatches(vbm,source,1),"fit source and kind provenance")
+	Make/D/O/N=2 other={0,1}
+	VPT_Assert(!VP_CoefMatches(vbm,other,1),"reject other source")
+	return 0
+End
+
+// Full graph/global integration suite must run in an empty disposable experiment.
+// It refuses an existing Macro_VP folder; no live experiment data are renamed.
+Function VPT_Run()
+	if (DataFolderExists("root:Macro_VP") || DataFolderExists("root:VPT_TestData"))
+		Abort "VPT_Run requires a disposable empty experiment. Use VPT_Core for isolated helper checks."
+	endif
+	VPT_Core()
+	DFREF previous=GetDataFolderDFR()
+	NewDataFolder/S root:VPT_TestData
+	Variable failed=0
+	try
+		VPT_GlobalBody(); AbortOnRTE
+	catch
+		failed=1
+		Variable error=GetRTError(1)
+	endtry
+	DoWindow/K VPT_FitGraph
+	DoWindow/K VPT_LongNameGraph
+	SetDataFolder previous
+	KillDataFolder/Z root:Macro_VP
+	KillDataFolder/Z root:VPT_TestData
+	if (failed)
+		Abort "VPT global regressions failed; synthetic experiment data were removed."
+	endif
+	Print "VPT PASS: all synthetic regression assertions"
+	return 0
+End
+
+Function VPT_GlobalBody()
+	VP_InitAnalysis()
+	NVAR value=root:Macro_VP:VBM_UPS
+	value=3.25
+	SVAR sample=root:Macro_VP:UPS_analysis:sample_name
+	sample="edited sample"
+	NVAR bandpass=root:Macro_VP:type_bandpass_filter, order=root:Macro_VP:No_of_LEIPS_wave
+	bandpass=3; order=7
+	VP_InitAnalysis()
+	VPT_Assert(bandpass==3 && order==7,"reopen preserves custom filter and trace order")
+	VPT_Assert(value==3.25 && cmpstr(sample,"edited sample")==0,"reopen preserves single analysis")
+	VPT_Assert(!VP_IPReady(),"new session rejects uncomputed IP")
+	NVAR vbmReady=root:Macro_VP:VP_VBM_valid, cutReady=root:Macro_VP:VP_Ecut_valid
+	vbmReady=1; cutReady=1
+	VPT_Assert(VP_IPReady(),"single analysis computed globals accepted")
+	KillVariables root:Macro_VP:VP_state_version, root:Macro_VP:VP_VBM_valid, root:Macro_VP:VP_Ecut_valid
+	VPT_Assert(VP_IPReady(),"legacy globals accepted without new state")
+	VP_InitTables()
+	Wave voltage=root:Macro_VP:UPS_analysis:Voltage_for_IP_UPS_wave
+	Wave result=root:Macro_VP:UPS_analysis:IP_UPS_wave
+	VPT_Assert(numtype(result[0])==2,"new result cells are NaN")
+	voltage[0]=-12.345
+	result[0]=4.321
+	VP_InitTables()
+	VPT_Assert(result[0]==4.321,"edited saved result cell preserved")
+	VPT_Assert(voltage[0]==-12.345,"edited independent voltage preserved")
+	VPT_FitIntegration()
+End
+
+Function VPT_FitIntegration()
+	VP_InitAnalysis()
+	Make/D/O/N=12 measuredX=50-2*p, measuredY=0, extra=100+p, otherX=100-3*p
+	measuredY[0,2]=2*measuredX[p]+2
+	measuredY[6,8]=3*measuredX[p]-40
+	Display/N=VPT_FitGraph extra vs measuredX
+	AppendToGraph measuredY vs measuredX
+	Cursor/P A,measuredY,0
+	Cursor/P B,measuredY,2
+	Cursor/P C,measuredY,3
+	Cursor/P D,measuredY,5
+	Cursor/P E,measuredY,6
+	Cursor/P F,measuredY,8
+	Cursor/P G,measuredY,9
+	Cursor/P H,measuredY,11
+	VP_PlaceCursor("A",1,0)
+	VP_PlaceCursor("B",1,2)
+	VPT_Assert(pcsr(A)==0 && pcsr(B)==2,"cursor helper places point indices on descending nonidentity X")
+	// Alternate VBM and cutoff fitting, with an unrelated first trace.
+	fit_UPS_base("ignored","coef_edge",1)
+	fit_UPS_base("ignored","coef_edge",3)
+	fit_UPS_base("ignored","coef_BG",4)
+	fit_UPS_base("ignored","coef_BG",2)
+	calc_VBM_or_Ecutoff_or_EA(1)
+	calc_VBM_or_Ecutoff_or_EA(2)
+	NVAR vbm=root:Macro_VP:VBM_UPS, cutoff=root:Macro_VP:Ecutoff_UPS
+	VPT_Assert(abs(vbm+1)<1e-8 && abs(cutoff-40/3)<1e-8,"actual interleaved fits select source and kind")
+	calc_IP_VP()
+	NVAR ip=root:Macro_VP:IP_UPS
+	VPT_Assert(abs(ip-(21.22-(40/3+1)))<1e-8,"unchanged single-analysis IP formula")
+	Wave edge=coef_edge, edgeVBM=coef_edge_VBM
+	VPT_Assert(abs(edge[1]-3)<1e-8 && abs(edgeVBM[1]-2)<1e-8,"generic coefficient remains last successful kind")
+	AppendToGraph measuredY vs otherX
+	Cursor/P B,measuredY#1,2
+	Variable p1,p2
+	VPT_Assert(VP_ValidateCursors("A","B",3,p1,p2)<0,"same Y with different X trace rejected")
+	Cursor/P B,measuredY,2
+	Cursor/K B
+	VPT_Assert(VP_ValidateCursors("A","B",3,p1,p2)<0,"missing cursor rejected")
+	DoWindow/K VPT_FitGraph
+	VPT_LongNameFit()
+End
+
+// Igor Pro 8 supports a maximum wave-name length of 255 bytes (Igor8 manual, Wave Names).
+Function VPT_LongNameFit()
+	String longName="S"
+	Variable i
+	for (i=1;i<255;i+=1)
+		longName+="a"
+	endfor
+	Make/D/O/N=12 $longName
+	Wave longSource=$longName
+	longSource=2*p+1
+	Duplicate/FREE longSource,original
+	Display/N=VPT_LongNameGraph longSource
+	String trace=StringFromList(0,TraceNameList("",";",1))
+	Cursor/P A,$trace,0
+	Cursor/P B,$trace,2
+	Cursor/P E,$trace,6
+	Cursor/P F,$trace,8
+	fit_UPS_base("ignored","coef_edge",1)
+	fit_UPS_base("ignored","coef_edge",3)
+	VPT_Assert(strlen(NameOfWave(longSource))==255 && numpnts(longSource)==12,"maximum-length measured source was not resized")
+	Make/FREE/D/N=12 difference=abs(longSource[p]-original[p])
+	VPT_Assert(sum(difference)==0,"maximum-length measured source was not overwritten")
+	String curves=TraceNameList("",";",1)
+	Wave vbmCurve=TraceNameToWaveRef("",StringFromList(1,curves))
+	Wave cutoffCurve=TraceNameToWaveRef("",StringFromList(2,curves))
+	VPT_Assert(!WaveRefsEqual(vbmCurve,cutoffCurve) && !WaveRefsEqual(vbmCurve,longSource) && !WaveRefsEqual(cutoffCurve,longSource),"VBM and cutoff use distinct output waves")
+	String reused=VP_FitCurveName(longSource,"_edge_fit_VBM",1)
+	VPT_Assert(cmpstr(reused,NameOfWave(vbmCurve))==0,"matching fit-curve provenance permits reuse")
+	Note/K vbmCurve,"unrelated measurement"
+	String protected=VP_FitCurveName(longSource,"_edge_fit_VBM",1)
+	VPT_Assert(cmpstr(protected,NameOfWave(vbmCurve))!=0,"unrelated existing wave is preserved")
+	DoWindow/K VPT_LongNameGraph
+End
