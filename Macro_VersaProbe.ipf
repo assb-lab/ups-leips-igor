@@ -1384,12 +1384,11 @@ Function draw_line_Evac_VP()
 	string   name_of_targetwindow = stringfromlist(0, winlist("*", ";", "win:1"))
 	ModifyGraph hideTrace[3]=1
 	DrawAction/W=$(name_of_targetwindow) delete
+	// Drawing needs no tool palette; showing it shifted the window sideways.
 
-	ShowTools/A/W=$(name_of_targetwindow) arrow
 	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=prel, dash=3
 	DrawLine/W=$(name_of_targetwindow) X_max, 0.17, X_max, 1
 
-	ShowTools/A/W=$(name_of_targetwindow) arrow
 	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=prel, dash=3
 	DrawLine/W=$(name_of_targetwindow) X_min, 0.17, X_min, 1
 
@@ -1405,7 +1404,6 @@ Function draw_line_Evac_VP()
 
 	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=left, textxjust=1
 	DrawText/W=$(name_of_targetwindow) (X_min + X_max) / 2, Y_max * 0.85 / 2, "+" + num2str_for_VP(get_energy_of_bandpassfilter(type_bandpass), "%.2f") + " eV"
-	HideTools/A/W=$(name_of_targetwindow)
 
 	variable X_graph_max  = get_max_value_of_axis(0)
 	variable X_graph_max2 = Evac_LEET_der + 0.5

@@ -57,6 +57,13 @@ class PanelTitleLimitTests(unittest.TestCase):
             with self.subTest(line=number):
                 self.assertIsNone(pattern.search(code), line.strip())
 
+    def test_no_tool_palette_toggling(self):
+        # ShowTools/HideTools moves graph windows sideways on macOS and breaks the layout.
+        for number, line in enumerate(SOURCE.read_text(encoding="utf-8").splitlines(), 1):
+            code = line.split("//", 1)[0]
+            with self.subTest(line=number):
+                self.assertNotRegex(code, r"\b(ShowTools|HideTools)\b", line.strip())
+
     def test_escape_counting(self):
         self.assertEqual(igor_bytes(r"a\rb"), 3)
         self.assertEqual(igor_bytes(r"E\\Bg\\M"), 6)
