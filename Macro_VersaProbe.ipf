@@ -587,8 +587,8 @@ Function fit_UPS_base(string name_savedata, string name_of_coef, variable typ, [
 		VP_AppendOnAxes(graph, fit, xaxis, yaxis)
 		ModifyGraph/W=$graph rgb($name_savedata)=(1, 16019, 65535)
 	endif
-	SetAxis/W=$graph $xaxis, xStart, xEnd
-	SetAxis/W=$graph $yaxis, yStart, yEnd
+	VP_SetAxisRange(graph, xaxis, xStart, xEnd)
+	VP_SetAxisRange(graph, yaxis, yStart, yEnd)
 	SetWindow $graph, hook(VP_snap)=VP_CursorSnapHook
 	return 0
 End
@@ -669,6 +669,18 @@ Function VP_NearestPoint(string graph, string trace, variable x)
 		endif
 	endfor
 	return best
+End
+
+// Sets the axis ends in screen order (left/bottom first, as GetAxis returns them).
+// SetAxis without /R clears the axis "reverse" setting, and a later Autoscale Axes
+// would then flip a binding-energy axis; /R keeps it for reversed ranges.
+Function VP_SetAxisRange(string graph, string axis, variable startValue, variable endValue)
+
+	if(startValue > endValue)
+		SetAxis/W=$graph/R $axis, startValue, endValue
+	else
+		SetAxis/W=$graph $axis, startValue, endValue
+	endif
 End
 
 // X range of y = intercept + slope * x inside the visible box. Axis ends may be in
@@ -1560,7 +1572,7 @@ Function VP_FreezeAxis(string graph, string axis)
 	if(V_flag)
 		return -1
 	endif
-	SetAxis/W=$graph $axis, V_min, V_max
+	VP_SetAxisRange(graph, axis, V_min, V_max)
 	string ranges = ReplaceStringByKey(axis, GetUserData(graph, "", "VP_axes0"), num2str(V_min) + "," + num2str(V_max), "=", ";")
 	SetWindow $graph, userdata(VP_axes0)=ranges
 	return 0
@@ -1752,7 +1764,7 @@ Function VP_ApplyUPSLEIPSView()
 		ModifyGraph/W=$graph offset($leipsTrace)={0, lo}, muloffset($leipsTrace)={0, lm}
 	endif
 	if(numtype(xl) == 0 && numtype(xr) == 0 && xl != xr)
-		SetAxis/W=$graph bottom, xl, xr
+		VP_SetAxisRange(graph, "bottom", xl, xr)
 	endif
 	SetWindow $graph, userdata(VP_view)="uo=" + num2str(uo) + ";um=" + num2str(um) + ";lo=" + num2str(lo) + ";lm=" + num2str(lm) + ";"
 	return 1

@@ -681,6 +681,8 @@ Function VPT_FitKeepsAxes()
 	DoUpdate/W=VPT_AxisGraph
 	GetAxis/W=VPT_AxisGraph/Q bottom
 	VPT_Assert(V_min == bottomStart && V_max == bottomEnd && V_min > V_max, "reversed bottom range kept after fitting")
+	VPT_Assert(strsearch(StringByKey("SETAXISFLAGS", AxisInfo("VPT_AxisGraph", "bottom")), "/R", 0) >= 0, "reverse setting kept for Autoscale Axes")
+	VPT_Assert(strsearch(StringByKey("SETAXISFLAGS", AxisInfo("VPT_AxisGraph", "left")), "/R", 0) < 0, "a normal axis is not marked reversed")
 	GetAxis/W=VPT_AxisGraph/Q left
 	VPT_Assert(V_min == leftStart && V_max == leftEnd, "left range kept after fitting")
 	WAVE edgeCurve = TraceNameToWaveRef("VPT_AxisGraph", StringFromList(1, TraceNameList("VPT_AxisGraph", ";", 1)))
@@ -714,6 +716,7 @@ Function VPT_UPSLEIPSGraph()
 	VPT_Assert(strlen(graph) > 0 && WinType(graph) == 1, "UPS-LEIPS graph created and targeted")
 	GetWindow $graph, wsize
 	VPT_Assert(V_left == 0 && V_top == (53 + 3 * 258), "UPS-LEIPS graph in row 4, column 1")
+	VPT_Assert(strsearch(StringByKey("SETAXISFLAGS", AxisInfo(graph, "bottom")), "/R", 0) >= 0, "UPS-LEIPS energy axis stays reversed after freezing")
 	WAVE moved = ulLX_UPSLEIPS
 	VPT_Assert(abs(moved[0] - (-10 + 1 - 6)) < 1e-9, "LEIPS shifted by EF - EVBM - IP")
 	DoUpdate/W=$graph
