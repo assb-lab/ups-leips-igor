@@ -1415,8 +1415,12 @@ Function draw_UPSLEIPS_graph()
 	VP_FreezeAxis(graph, "bottom")
 	VP_FreezeAxis(graph, "left")
 	VP_FreezeAxis(graph, "right")
-	SetWindow $graph, userdata(VP_UPSLEIPS)="1", userdata(VP_upsTrace)=upsTrace, userdata(VP_leipsTrace)=leipsTrace
-	SetWindow $graph, userdata(VP_leipsX)=GetWavesDataFolder(wave_X_LEIPS, 2), userdata(VP_leipsXshift)=GetWavesDataFolder(wave_X_UPSLEIPS, 2)
+	// SetWindow accepts one userdata keyword per command.
+	SetWindow $graph, userdata(VP_UPSLEIPS)="1"
+	SetWindow $graph, userdata(VP_upsTrace)=upsTrace
+	SetWindow $graph, userdata(VP_leipsTrace)=leipsTrace
+	SetWindow $graph, userdata(VP_leipsX)=GetWavesDataFolder(wave_X_LEIPS, 2)
+	SetWindow $graph, userdata(VP_leipsXshift)=GetWavesDataFolder(wave_X_UPSLEIPS, 2)
 	VP_SelectUPSLEIPSGraph(graph)
 	VP_ResetUPSLEIPSView(3)
 	VP_DrawUPSLEIPSLines(graph)

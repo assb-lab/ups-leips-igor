@@ -39,6 +39,14 @@ class PanelTitleLimitTests(unittest.TestCase):
             with self.subTest(control=name):
                 self.assertLessEqual(size, limit, f"{kind} {name} title is {size} bytes")
 
+    def test_single_userdata_per_command(self):
+        # Igor rejects a second userdata keyword in one command ("can be used only once").
+        for number, line in enumerate(SOURCE.read_text(encoding="utf-8").splitlines(), 1):
+            if line.lstrip().startswith("//"):
+                continue
+            with self.subTest(line=number):
+                self.assertLessEqual(line.count("userdata("), 1, line.strip())
+
     def test_escape_counting(self):
         self.assertEqual(igor_bytes(r"a\rb"), 3)
         self.assertEqual(igor_bytes(r"E\\Bg\\M"), 6)
