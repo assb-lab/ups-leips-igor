@@ -518,7 +518,8 @@ Function CopyTracesWithOffset_VP()
 	offsetgraph_VP()
 End
 
-Function fit_UPS_base(string name_savedata, string name_of_coef, variable typ)
+// label overrides the curve-name suffix (e.g. "REELS"); coefficients keep their VBM/Ecut names.
+Function fit_UPS_base(string name_savedata, string name_of_coef, variable typ, [string label])
 
 	if(typ < 1 || typ > 5)
 		Abort "Unknown fit kind."
@@ -532,6 +533,9 @@ Function fit_UPS_base(string name_savedata, string name_of_coef, variable typ)
 	WAVE   Ywave  = CsrWaveRef($cursors)
 	WAVE/Z Xwave  = CsrXWaveRef($cursors)
 	DFREF  folder = GetWavesDataFolderDFR(Ywave)
+	if(cmpstr(StringByKey("VP_output", note(Ywave), "=", ";"), "fit_curve") == 0)
+		Abort "The cursors are on a fit line. Put them on the measured spectrum."
+	endif
 	Make/FREE/D/N=2 coefficients
 	if(typ == 5)
 		coefficients[0] = Ywave[p1]
@@ -551,7 +555,12 @@ Function fit_UPS_base(string name_savedata, string name_of_coef, variable typ)
 	// Name fit curves from the cursor source, never the first graph trace.
 	string suffix = SelectString(typ == 3 || typ == 4, "VBM", "Ecut")
 	string role   = SelectString(typ == 1 || typ == 3, "BG", "edge")
-	name_savedata = VP_FitCurveName(Ywave, "_" + role + "_fit_" + suffix, typ)
+	if(!ParamIsDefault(label) && strlen(label))
+		suffix = label
+	endif
+	// A flat (kind 5) and a sloped (kind 2) background replace each other in one curve.
+	variable curveKind = SelectNumber(typ == 5, typ, 2)
+	name_savedata = VP_FitCurveName(Ywave, "_" + role + "_fit_" + suffix, curveKind)
 	// Draw the line only inside the range on screen, on the axes of the fitted trace,
 	// then restore that range so autoscaled axes do not grow to the whole line.
 	string graph = WinName(0, 1)
@@ -573,7 +582,7 @@ Function fit_UPS_base(string name_savedata, string name_of_coef, variable typ)
 	WAVE fit = folder:$name_savedata
 	SetScale/I x, segment[0], segment[1], "", fit
 	fit = intercept + slope * x
-	Note/K fit, "VP_source=" + GetWavesDataFolder(Ywave, 2) + ";VP_kind=" + suffix + ";VP_output=fit_curve;VP_curve_kind=" + num2str(typ) + ";"
+	Note/K fit, "VP_source=" + GetWavesDataFolder(Ywave, 2) + ";VP_kind=" + suffix + ";VP_output=fit_curve;VP_curve_kind=" + num2str(curveKind) + ";"
 	if(WhichListItem(name_savedata, TraceNameList(graph, ";", 1)) < 0)
 		VP_AppendOnAxes(graph, fit, xaxis, yaxis)
 		ModifyGraph/W=$graph rgb($name_savedata)=(1, 16019, 65535)
@@ -628,13 +637,24 @@ End
 
 Function ButtonProc_REELS_BG_VP(string ctrlName) : ButtonControl
 
-	variable keys = getkeystate(0)
+	VP_FitBackground("")
+End
 
-	if(keys == 4)
-		fit_UPS_base(NameOfWave(WaveRefIndexed("", 0, 1)) + "_BG_fit_VBM", "coef_BG", 5)
-	else
-		fit_UPS_base(NameOfWave(WaveRefIndexed("", 0, 1)) + "_BG_fit_VBM", "coef_BG", 2)
-	endif
+// Shift fits a flat background at cursor C; otherwise a line through cursors C and D.
+Function VP_FitBackground(string label)
+
+	variable kind = SelectNumber(GetKeyState(0) == 4, 2, 5)
+	fit_UPS_base("", "coef_BG", kind, label = label)
+End
+
+Function ButtonProc_REELS_edge_VP(string ctrlName) : ButtonControl
+
+	fit_UPS_base("", "coef_edge", 1, label = "REELS")
+End
+
+Function ButtonProc_REELS_bg_label_VP(string ctrlName) : ButtonControl
+
+	VP_FitBackground("REELS")
 End
 
 Function calc_VBM_or_Ecutoff_or_EA(variable typ)
@@ -815,15 +835,15 @@ Window UPS_analysis() : Panel
 	Button t1_rmbias, pos={308.00, 68.00}, size={140.00, 24.00}, proc=ButtonProc_remove_bias_VP, title="Remove this tab…", fSize=13
 	TabControl t1_biastabs, pos={12.00, 98.00}, size={72.00, 26.00}, proc=VP_BiasTabProc, fSize=12
 	TabControl t1_biastabs, tabLabel(0)="-5 V", value=0, userdata(count)="1"
-	Button t1_edge, pos={22.00, 178.00}, size={190.00, 28.00}, proc=ButtonProc_1_VP, title="VBM edge", fSize=15
-	Button t1_cutedge, pos={238.00, 178.00}, size={190.00, 28.00}, proc=ButtonProc_1_2_VP, title="Cut-off edge", fSize=15
-	Button t1_bg, pos={22.00, 224.00}, size={190.00, 28.00}, proc=ButtonProc_2_VP, title="BG(VBM)", fSize=15
-	Button t1_cutbg, pos={238.00, 224.00}, size={190.00, 28.00}, proc=ButtonProc_2_2_VP, title="BG(Cut-off)", fSize=15
-	Button t1_vbmcalc, pos={22.00, 270.00}, size={190.00, 28.00}, proc=ButtonProc_bias_VBM_VP, title="Calc VBM", fSize=15
-	Button t1_cutcalc, pos={238.00, 270.00}, size={190.00, 28.00}, proc=ButtonProc_bias_cutoff_VP, title="Calc Cut-off", fSize=15
-	SetVariable t1_vbm, pos={22.00, 304.00}, size={190.00, 20.00}, title="\\f02E\\f00\\BVBM\\M / eV:", fSize=13
+	Button t1_edge, pos={238.00, 178.00}, size={190.00, 28.00}, proc=ButtonProc_1_VP, title="VBM edge", fSize=15
+	Button t1_cutedge, pos={22.00, 178.00}, size={190.00, 28.00}, proc=ButtonProc_1_2_VP, title="Cut-off edge", fSize=15
+	Button t1_bg, pos={238.00, 224.00}, size={190.00, 28.00}, proc=ButtonProc_2_VP, title="BG(VBM)", fSize=15
+	Button t1_cutbg, pos={22.00, 224.00}, size={190.00, 28.00}, proc=ButtonProc_2_2_VP, title="BG(Cut-off)", fSize=15
+	Button t1_vbmcalc, pos={238.00, 270.00}, size={190.00, 28.00}, proc=ButtonProc_bias_VBM_VP, title="Calc VBM", fSize=15
+	Button t1_cutcalc, pos={22.00, 270.00}, size={190.00, 28.00}, proc=ButtonProc_bias_cutoff_VP, title="Calc Cut-off", fSize=15
+	SetVariable t1_vbm, pos={238.00, 304.00}, size={190.00, 20.00}, title="\\f02E\\f00\\BVBM\\M / eV:", fSize=13
 	SetVariable t1_vbm, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:UPS_sel_VBM
-	SetVariable t1_cut, pos={238.00, 304.00}, size={190.00, 20.00}, title="\\f02E\\f00\\Bcut-off\\M / eV:", fSize=13
+	SetVariable t1_cut, pos={22.00, 304.00}, size={190.00, 20.00}, title="\\f02E\\f00\\Bcut-off\\M / eV:", fSize=13
 	SetVariable t1_cut, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:UPS_sel_Ecut
 	Button t1_calc, pos={125.00, 340.00}, size={200.00, 28.00}, proc=ButtonProc_bias_IP_VP, title="Calculate IP", fSize=16
 	SetVariable t1_ip, pos={125.00, 374.00}, size={200.00, 20.00}, title="IP / eV:", fSize=13
@@ -844,15 +864,15 @@ Window UPS_analysis() : Panel
 	Button t2_load, pos={16.00, 36.00}, size={420.00, 30.00}, proc=ButtonProc_LEIPS_load, title="Load LEET, LEET(der), LEIPS  (+Shift: LEIPS only)", fSize=14
 	TitleBox t2_leethead, pos={16.00, 74.00}, frame=0, fSize=14, title="\\f01① LEET: vacuum level"
 	TitleBox t2_leipshead, pos={236.00, 74.00}, frame=0, fSize=14, title="\\f01② LEIPS: EA"
-	PopupMenu t2_bandpass, pos={16.00, 98.00}, size={200.00, 23.00}, proc=PopMenuProc_bandpass_VP, title="Bandpass:", fSize=13
+	PopupMenu t2_bandpass, pos={16.00, 164.00}, size={200.00, 23.00}, proc=PopMenuProc_bandpass_VP, title="Bandpass:", fSize=13
 	PopupMenu t2_bandpass, mode=(NumVarOrDefault("root:Macro_VP:type_bandpass_filter", 1)), value=#"\"1_4.77 eV;2_4.43 eV;3_4.35 eV;4_3.65 eV;5_4.88 eV;6_5.79 eV;7_3.70 eV\""
-	TitleBox t2_peaknote, pos={16.00, 128.00}, frame=0, fSize=11, title="Cursors (A, B) around the peak"
-	Button t2_fit, pos={16.00, 146.00}, size={200.00, 30.00}, proc=ButtonProc_fitting_EpeakofLEETder_VP, title="Fit \\f02E\\f00\\Bpeak\\M of LEET(der)", fSize=14
-	SetVariable t2_epeak, pos={16.00, 194.00}, size={200.00, 22.00}, title="\\f02E\\f00\\Bpeak\\M (V):", fSize=14
+	TitleBox t2_peaknote, pos={16.00, 98.00}, frame=0, fSize=11, title="Cursors (A, B) around the peak"
+	Button t2_fit, pos={16.00, 116.00}, size={200.00, 30.00}, proc=ButtonProc_fitting_EpeakofLEETder_VP, title="Fit \\f02E\\f00\\Bpeak\\M of LEET(der)", fSize=14
+	SetVariable t2_epeak, pos={16.00, 205.00}, size={200.00, 22.00}, title="\\f02E\\f00\\Bpeak\\M (V):", fSize=14
 	SetVariable t2_epeak, limits={-Inf, Inf, 0}, value=root:Macro_VP:W_coef_Epeak_LEET_der[2]
-	SetVariable t2_evac, pos={16.00, 220.00}, size={200.00, 22.00}, title="\\f02E\\f00\\Bvac.\\M (V):", fSize=14
+	SetVariable t2_evac, pos={16.00, 231.00}, size={200.00, 22.00}, title="\\f02E\\f00\\Bvac.\\M (V):", fSize=14
 	SetVariable t2_evac, limits={-Inf, Inf, 0}, value=root:Macro_VP:Evac_LEET_der
-	Button t2_drawevac, pos={16.00, 260.00}, size={200.00, 30.00}, proc=ButtonProc_draw_Evac_VP, title="Draw the line of \\f02E\\f00\\Bvac.\\M", fSize=14
+	Button t2_drawevac, pos={16.00, 271.00}, size={200.00, 30.00}, proc=ButtonProc_draw_Evac_VP, title="Draw the line of \\f02E\\f00\\Bvac.\\M", fSize=14
 	SetVariable t2_order, pos={236.00, 98.00}, size={200.00, 22.00}, title="Order of LEIPS trace:", fSize=13
 	SetVariable t2_order, value=root:Macro_VP:No_of_LEIPS_wave
 	Button t2_convert, pos={236.00, 126.00}, size={200.00, 30.00}, proc=ButtonProc_convert_Evac_VP, title="Convert \\f02V\\f00\\Bbias\\M → \\f02E\\f00\\Bvac.\\M", fSize=14
@@ -877,11 +897,11 @@ Window UPS_analysis() : Panel
 	// REELS: ① Load → ② E_loss axis → ③ Onset → ④ BG → ⑤ Band gap
 	Button t4_load, pos={16.00, 36.00}, size={200.00, 28.00}, proc=ButtonProc_3_VP, title="① Load (*.csv)", fSize=14
 	Button t4_style, pos={16.00, 82.00}, size={200.00, 28.00}, proc=ButtonProc_for_REELS_style, title="② E\\Bloss\\M axis (+Shift: KE)", fSize=14
-	Button t4_cursor, pos={236.00, 128.00}, size={200.00, 26.00}, proc=ButtonProc_forREELS_cursor, title="Put cursors A–D", fSize=13
-	Button t4_edge, pos={16.00, 128.00}, size={200.00, 28.00}, proc=ButtonProc_1_VP, title="③ Onset edge", fSize=14
-	Button t4_bg, pos={16.00, 174.00}, size={200.00, 28.00}, proc=ButtonProc_REELS_BG_VP, title="④ BG (+Shift: flat)", fSize=14
-	Button t4_calc, pos={16.00, 220.00}, size={200.00, 28.00}, proc=ButtonProc_for_REELS_fitting, title="⑤ Band gap", fSize=15
-	SetVariable t4_eg, pos={16.00, 258.00}, size={200.00, 22.00}, title="\\f02E\\f00\\Bg\\M (eV):", fSize=14
+	Button t4_cursor, pos={16.00, 128.00}, size={200.00, 24.00}, proc=ButtonProc_forREELS_cursor, title="Put cursors A–D", fSize=13
+	Button t4_edge, pos={16.00, 172.00}, size={200.00, 28.00}, proc=ButtonProc_REELS_edge_VP, title="③ Onset edge", fSize=14
+	Button t4_bg, pos={16.00, 220.00}, size={200.00, 28.00}, proc=ButtonProc_REELS_bg_label_VP, title="④ BG (+Shift: flat)", fSize=14
+	Button t4_calc, pos={16.00, 266.00}, size={200.00, 28.00}, proc=ButtonProc_for_REELS_fitting, title="⑤ Band gap", fSize=15
+	SetVariable t4_eg, pos={16.00, 302.00}, size={200.00, 22.00}, title="\\f02E\\f00\\Bg\\M (eV):", fSize=14
 	SetVariable t4_eg, format="%.3f", limits={-Inf, Inf, 0}, value=root:Macro_VP:Eg_REELS
 
 	// Always visible: sample name and graph helpers for the top graph
@@ -1933,12 +1953,12 @@ Function VP_DrawTabGuides(string win, variable tab)
 			SetDrawEnv/W=$win linefgc=(39321, 39321, 39321), fillpat=0
 			DrawRect/W=$win 12, 123, 448, 424
 			VP_DrawSplit(win, 225, 152, 158, 117, 333, 176)
-			VP_DrawLabel(win, 24, 175, "Cursor(A, B)", 0)
-			VP_DrawLabel(win, 426, 175, "Cursor(E, F)", 1)
+			VP_DrawLabel(win, 24, 175, "Cursor(E, F)", 0)
+			VP_DrawLabel(win, 426, 175, "Cursor(A, B)", 1)
 			VP_DrawArrow(win, 190, 208, 222)
 			VP_DrawArrow(win, 260, 208, 222)
-			VP_DrawLabel(win, 24, 221, "Cursor(C, D)", 0)
-			VP_DrawLabel(win, 426, 221, "Cursor(G, H)", 1)
+			VP_DrawLabel(win, 24, 221, "Cursor(G, H)", 0)
+			VP_DrawLabel(win, 426, 221, "Cursor(C, D)", 1)
 			VP_DrawArrow(win, 190, 254, 268)
 			VP_DrawArrow(win, 260, 254, 268)
 			VP_DrawJoin(win, 117, 333, 284, 338)
@@ -1946,8 +1966,9 @@ Function VP_DrawTabGuides(string win, variable tab)
 		case 2:
 			SetDrawEnv/W=$win linefgc=(39321, 39321, 39321), dash=3
 			DrawLine/W=$win 226, 74, 226, 384
-			VP_DrawArrow(win, 116, 178, 192)
-			VP_DrawArrow(win, 116, 244, 258)
+			VP_DrawArrow(win, 116, 148, 162)
+			VP_DrawArrow(win, 116, 189, 203)
+			VP_DrawArrow(win, 116, 255, 269)
 			VP_DrawArrow(win, 336, 158, 172)
 			VP_DrawArrow(win, 336, 200, 218)
 			VP_DrawLabel(win, 238, 216, "Cursor(A, B)", 0)
@@ -1962,10 +1983,11 @@ Function VP_DrawTabGuides(string win, variable tab)
 		case 4:
 			VP_DrawArrow(win, 116, 66, 80)
 			VP_DrawArrow(win, 116, 112, 126)
-			VP_DrawLabel(win, 18, 125, "Cursor(A, B)", 0)
-			VP_DrawArrow(win, 116, 158, 172)
-			VP_DrawLabel(win, 18, 171, "Cursor(C, D)", 0)
-			VP_DrawArrow(win, 116, 204, 218)
+			VP_DrawArrow(win, 116, 154, 170)
+			VP_DrawLabel(win, 18, 169, "Cursor(A, B)", 0)
+			VP_DrawArrow(win, 116, 202, 218)
+			VP_DrawLabel(win, 18, 217, "Cursor(C, D)", 0)
+			VP_DrawArrow(win, 116, 250, 264)
 			break
 		default:
 			break
@@ -2390,10 +2412,10 @@ Function VP_DrawBiasGraph(string graph, WAVE values, WAVE result, variable kind)
 			Display/N=$graph/W=(300, 436, 607, 663) values vs biasW as "E_cut-off vs bias"
 			break
 		case 2:
-			Display/N=$graph/W=(301, 692, 608, 919) values vs biasW as "E_VBM vs bias"
+			Display/N=$graph/W=(612, 436, 919, 663) values vs biasW as "E_VBM vs bias"
 			break
 		default:
-			Display/N=$graph/W=(305, 948, 612, 1175) values vs biasW as "IP vs bias"
+			Display/N=$graph/W=(924, 436, 1231, 663) values vs biasW as "IP vs bias"
 			break
 	endswitch
 	AppendToGraph fit
@@ -3432,6 +3454,8 @@ End
 
 // Reserve the fit suffix and numeric uniqueness suffix within Igor8's 255-byte limit.
 // Only a matching fit output may be reused; a measured source is never a destination.
+// Reuses the fit curve of this source and kind, also among base0, base1, ...;
+// otherwise returns the first free name, so repeated fits never pile up curves.
 Function/S VP_FitCurveName(WAVE source, string suffix, variable kind)
 
 	DFREF previous = GetDataFolderDFR()
@@ -3440,21 +3464,41 @@ Function/S VP_FitCurveName(WAVE source, string suffix, variable kind)
 	string   base        = CleanupName(NameOfWave(source), 0)
 	variable prefixBytes = max(1, 240 - strlen(suffix))
 	base = base[0, min(strlen(base), prefixBytes) - 1] + suffix
-	WAVE/Z   candidate = $base
-	variable reusable  = 0
-	if(WaveExists(candidate))
-		if(!WaveRefsEqual(candidate, source))
-			string provenance     = note(candidate)
-			string sourcePath     = StringByKey("VP_source", provenance, "=", ";")
-			WAVE/Z recordedSource = $sourcePath
-			if(WaveExists(recordedSource))
-				reusable = WaveRefsEqual(recordedSource, source) && cmpstr(sourcePath, GetWavesDataFolder(source, 2)) == 0 && cmpstr(StringByKey("VP_output", provenance, "=", ";"), "fit_curve") == 0 && NumberByKey("VP_curve_kind", provenance, "=", ";") == kind
+	string name     = base
+	string freeName = ""
+	variable i
+	for(i = -1; i < 10000; i += 1)
+		name = SelectString(i < 0, base + num2str(i), base)
+		WAVE/Z candidate = $name
+		if(!WaveExists(candidate))
+			if(CheckName(name, 1) == 0)
+				freeName = name
+				break
 			endif
+			continue
 		endif
-	endif
-	if(!reusable && CheckName(base, 1) != 0)
-		base = UniqueName(base, 1, 0)
+		if(VP_IsFitCurveOf(candidate, source, kind))
+			SetDataFolder previous
+			return name
+		endif
+	endfor
+	if(strlen(freeName) == 0)
+		freeName = UniqueName(base, 1, 0)
 	endif
 	SetDataFolder previous
-	return base
+	return freeName
+End
+
+Function VP_IsFitCurveOf(WAVE candidate, WAVE source, variable kind)
+
+	if(WaveRefsEqual(candidate, source))
+		return 0
+	endif
+	string provenance = note(candidate)
+	string sourcePath = StringByKey("VP_source", provenance, "=", ";")
+	WAVE/Z recorded   = $sourcePath
+	if(!WaveExists(recorded))
+		return 0
+	endif
+	return WaveRefsEqual(recorded, source) && cmpstr(sourcePath, GetWavesDataFolder(source, 2)) == 0 && cmpstr(StringByKey("VP_output", provenance, "=", ";"), "fit_curve") == 0 && NumberByKey("VP_curve_kind", provenance, "=", ";") == kind
 End

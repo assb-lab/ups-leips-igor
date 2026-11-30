@@ -10,6 +10,15 @@ Function VPT_Assert(variable condition, string message)
 	endif
 End
 
+// Control upper must end above control lower on the analysis panel.
+Function VPT_AssertBelow(string upper, string lower, string message)
+
+	ControlInfo/W=VPT_AnalysisPanel $upper
+	variable bottom = V_top + V_Height
+	ControlInfo/W=VPT_AnalysisPanel $lower
+	VPT_Assert(bottom <= V_top, message)
+End
+
 Function VPT_Core()
 
 	DFREF previous = GetDataFolderDFR()
@@ -262,6 +271,15 @@ Function VPT_PanelSettings()
 	VP_RefreshBiasTabs("VPT_AnalysisPanel")
 	ControlInfo/W=VPT_AnalysisPanel t1_biastabs
 	VPT_Assert(cmpstr(GetUserData("VPT_AnalysisPanel", "t1_biastabs", "count"), "3") == 0 && strsearch(S_recreation, "-3 V", 0) < 0, "removed bias tab disappears")
+	ControlInfo/W=VPT_AnalysisPanel t1_edge
+	variable vbmLeft = V_left
+	ControlInfo/W=VPT_AnalysisPanel t1_cutedge
+	VPT_Assert(V_left < vbmLeft, "cut-off column on the left, VBM column on the right")
+	VPT_AssertBelow("t2_fit", "t2_bandpass", "LEET fit before the bandpass filter")
+	VPT_AssertBelow("t2_bandpass", "t2_epeak", "bandpass filter before the values")
+	VPT_AssertBelow("t2_evac", "t2_drawevac", "values before drawing E_vac")
+	VPT_AssertBelow("t4_style", "t4_cursor", "REELS axis before Put cursors")
+	VPT_AssertBelow("t4_cursor", "t4_edge", "REELS Put cursors before the onset edge")
 	DrawAction/W=VPT_AnalysisPanel/L=ProgBack commands
 	VPT_Assert(strsearch(S_recreation, "arrow", 0) >= 0 && strsearch(S_recreation, "Cursor(G, H)", 0) >= 0, "bias tab draws flow arrows and cursor labels")
 	VP_ShowPanelTab("VPT_AnalysisPanel", 3)
@@ -502,6 +520,14 @@ Function VPT_FillAndDraw()
 	VPT_Assert(vbm0 == 0.8 && abs(ip0 - 5.72) < 1e-9, "a biased-spectrum VBM leaves the 0 V VBM and IP(0 V) unchanged")
 	VP_ExtrapolateBiasIP(1)
 	VPT_Assert(WinType("VP_IP_vs_bias") == 1 && WinType("VP_Ecut_vs_bias") == 1 && WinType("VP_VBM_vs_bias") == 1, "E_cut-off, E_VBM, and IP graphs created")
+	GetWindow VP_Ecut_vs_bias, wsize
+	variable cutLeft = V_left
+	variable cutTop  = V_top
+	GetWindow VP_VBM_vs_bias, wsize
+	variable vbmLeft = V_left
+	VPT_Assert(V_top == cutTop && cutLeft < vbmLeft, "E_VBM graph right of E_cut-off graph")
+	GetWindow VP_IP_vs_bias, wsize
+	VPT_Assert(V_top == cutTop && vbmLeft < V_left, "IP graph right of E_VBM graph")
 	VP_ExtrapolateBiasIP(1)
 	VPT_Assert(ItemsInList(TraceNameList("VP_IP_vs_bias", ";", 1)) == 2 && ItemsInList(TraceNameList("VP_Ecut_vs_bias", ";", 1)) == 2, "redrawing does not duplicate traces")
 	WAVE fitVBM = root:Macro_VP:UPS_bias:fit_EVBM_bias
@@ -540,8 +566,8 @@ Function VPT_REELSAxis()
 	Cursor/P B, reelsY, 2
 	Cursor/P C, reelsY, 3
 	Cursor/P D, reelsY, 5
-	fit_UPS_base("ignored", "coef_edge", 1)
-	fit_UPS_base("ignored", "coef_BG", 2)
+	fit_UPS_base("ignored", "coef_edge", 1, label = "REELS")
+	fit_UPS_base("ignored", "coef_BG", 2, label = "REELS")
 	calc_VBM_or_Ecutoff_or_EA(4)
 	VPT_Assert(abs(eg - 10.5) < 1e-8, "E_loss axis gives Eg without conversion")
 	DoWindow/K VPT_REELSGraph
@@ -550,10 +576,28 @@ Function VPT_REELSAxis()
 	Cursor/P B, reelsY, 2
 	Cursor/P C, reelsY, 3
 	Cursor/P D, reelsY, 5
-	fit_UPS_base("ignored", "coef_edge", 1)
-	fit_UPS_base("ignored", "coef_BG", 2)
+	fit_UPS_base("ignored", "coef_edge", 1, label = "REELS")
+	fit_UPS_base("ignored", "coef_BG", 2, label = "REELS")
 	calc_VBM_or_Ecutoff_or_EA(4)
 	VPT_Assert(abs(eg - 989.5) < 1e-8, "kinetic-energy axis is converted to E_loss")
+	WAVE/Z edgeREELS = reelsY_edge_fit_REELS
+	WAVE/Z bgREELS   = reelsY_BG_fit_REELS
+	VPT_Assert(WaveExists(edgeREELS) && WaveExists(bgREELS), "REELS fit curves use the REELS suffix")
+	// Flat (Shift) and sloped backgrounds share one curve; repeated clicks add nothing.
+	fit_UPS_base("ignored", "coef_BG", 5, label = "REELS")
+	fit_UPS_base("ignored", "coef_BG", 5, label = "REELS")
+	fit_UPS_base("ignored", "coef_BG", 2, label = "REELS")
+	fit_UPS_base("ignored", "coef_BG", 5, label = "REELS")
+	VPT_Assert(ItemsInList(WaveList("reelsY_BG_fit_REELS*", ";", "")) == 1, "background refits reuse one curve")
+	VPT_Assert(ItemsInList(TraceNameList("VPT_REELSGraph", ";", 1)) == 3, "no extra background traces appended")
+	Cursor/P C, reelsY_edge_fit_REELS, 0
+	variable aborted = 0
+	try
+		fit_UPS_base("ignored", "coef_BG", 5, label = "REELS")
+	catch
+		aborted = 1
+	endtry
+	VPT_Assert(aborted && ItemsInList(WaveList("reelsY_edge_fit_REELS_*", ";", "")) == 0, "a fit line is not accepted as the spectrum")
 	DoWindow/K VPT_REELSGraph
 End
 
