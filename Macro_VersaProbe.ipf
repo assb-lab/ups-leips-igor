@@ -745,56 +745,56 @@ End
 // Flow arrows are redrawn per tab by VP_DrawTabGuides.
 Window UPS_analysis() : Panel
 	PauseUpdate; Silent 1 // building window...
-	NewPanel/W=(831, 349, 1291, 969) as "UPS_analysis"
+	NewPanel/W=(831, 349, 1291, 995) as "UPS_analysis"
 	ModifyPanel fixedSize=1
-	TabControl vp_tabs, pos={6.00, 6.00}, size={448.00, 546.00}, proc=VP_TabProc, fSize=12
+	TabControl vp_tabs, pos={6.00, 6.00}, size={448.00, 572.00}, proc=VP_TabProc, fSize=12
 	TabControl vp_tabs, tabLabel(0)="① VB (0 V)", tabLabel(1)="② IP(bias)", tabLabel(2)="③ LEIPS"
 	TabControl vp_tabs, tabLabel(3)="④ UPS–LEIPS", tabLabel(4)="REELS", value=0
 
 	// ① UPS valence band measured at 0 V: Edge → BG → Calc
 	Button t0_load, pos={16.00, 36.00}, size={200.00, 30.00}, proc=ButtonProc_load_once_VP, title="Load UPS spectrum (*.csv)", fSize=14
-	Button t0_cursor, pos={236.00, 36.00}, size={200.00, 30.00}, proc=ButtonProc_for_VB_fitting_VP, title="Put cursors A–D", fSize=14
-	Button t0_edge, pos={16.00, 84.00}, size={200.00, 32.00}, proc=ButtonProc_1_VP, title="VBM edge", fSize=15
-	Button t0_bg, pos={16.00, 138.00}, size={200.00, 32.00}, proc=ButtonProc_2_VP, title="BG(VBM)", fSize=15
-	Button t0_calc, pos={16.00, 192.00}, size={200.00, 32.00}, proc=ButtonProc_VBM0_VP, title="Calc VBM", fSize=16
-	SetVariable t0_vbm, pos={16.00, 234.00}, size={200.00, 22.00}, title="\\f02E\\f00\\BVBM\\M (0 V) / eV:", fSize=13
+	Button t0_cursor, pos={16.00, 84.00}, size={200.00, 26.00}, proc=ButtonProc_for_VB_fitting_VP, title="Put cursors A–D", fSize=14
+	Button t0_edge, pos={16.00, 132.00}, size={200.00, 32.00}, proc=ButtonProc_1_VP, title="VBM edge", fSize=15
+	Button t0_bg, pos={16.00, 186.00}, size={200.00, 32.00}, proc=ButtonProc_2_VP, title="BG(VBM)", fSize=15
+	Button t0_calc, pos={16.00, 240.00}, size={200.00, 32.00}, proc=ButtonProc_VBM0_VP, title="Calc VBM", fSize=16
+	SetVariable t0_vbm, pos={16.00, 282.00}, size={200.00, 22.00}, title="\\f02E\\f00\\BVBM\\M (0 V) / eV:", fSize=13
 	SetVariable t0_vbm, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:VBM_0V
-	Button t0_copy, pos={16.00, 266.00}, size={200.00, 26.00}, proc=ButtonProc_extract_VP, title="Copy values to clipboard", fSize=13
+	Button t0_copy, pos={16.00, 314.00}, size={200.00, 26.00}, proc=ButtonProc_extract_VP, title="Copy values to clipboard", fSize=13
 	TitleBox t0_note, pos={236.00, 84.00}, size={200.00, 60.00}, frame=0, fSize=12, fixedSize=1, title="Measure without bias. This VBM\r(E\\BF\\M − E\\BVBM\\M) is used for the\rUPS–LEIPS graph (tab ④)."
 
 	// ② UPS with applied bias. One sub-tab per bias keeps its own VBM, cut-off and IP.
-	Button t1_load, pos={16.00, 34.00}, size={200.00, 28.00}, proc=ButtonProc_3_VP, title="Load UPS spectra (*.csv)", fSize=14
-	Button t1_cursor, pos={236.00, 34.00}, size={200.00, 28.00}, proc=ButtonProc_for_IP_fitting_VP, title="Put cursors A–H", fSize=14
+	Button t1_load, pos={16.00, 34.00}, size={432.00, 28.00}, proc=ButtonProc_3_VP, title="Load UPS spectra (*.csv)", fSize=14
+	Button t1_cursor, pos={125.00, 128.00}, size={200.00, 24.00}, proc=ButtonProc_for_IP_fitting_VP, title="Put cursors A–H", fSize=14
 	SetVariable t1_newbias, pos={16.00, 70.00}, size={170.00, 22.00}, title="New bias / V:", fSize=13
 	SetVariable t1_newbias, limits={-Inf, Inf, 1}, value=root:Macro_VP:UPS_new_bias
 	Button t1_addbias, pos={192.00, 68.00}, size={110.00, 24.00}, proc=ButtonProc_add_bias_VP, title="Add bias tab", fSize=13
 	Button t1_rmbias, pos={308.00, 68.00}, size={140.00, 24.00}, proc=ButtonProc_remove_bias_VP, title="Remove this tab…", fSize=13
 	TabControl t1_biastabs, pos={12.00, 98.00}, size={72.00, 26.00}, proc=VP_BiasTabProc, fSize=12
 	TabControl t1_biastabs, tabLabel(0)="-5 V", value=0, userdata(count)="1"
-	Button t1_edge, pos={22.00, 136.00}, size={190.00, 30.00}, proc=ButtonProc_1_VP, title="VBM edge", fSize=15
-	Button t1_cutedge, pos={238.00, 136.00}, size={190.00, 30.00}, proc=ButtonProc_1_2_VP, title="Cut-off edge", fSize=15
-	Button t1_bg, pos={22.00, 186.00}, size={190.00, 30.00}, proc=ButtonProc_2_VP, title="BG(VBM)", fSize=15
-	Button t1_cutbg, pos={238.00, 186.00}, size={190.00, 30.00}, proc=ButtonProc_2_2_VP, title="BG(Cut-off)", fSize=15
-	Button t1_vbmcalc, pos={22.00, 236.00}, size={190.00, 30.00}, proc=ButtonProc_bias_VBM_VP, title="Calc VBM", fSize=15
-	Button t1_cutcalc, pos={238.00, 236.00}, size={190.00, 30.00}, proc=ButtonProc_bias_cutoff_VP, title="Calc Cut-off", fSize=15
-	SetVariable t1_vbm, pos={22.00, 272.00}, size={190.00, 20.00}, title="\\f02E\\f00\\BVBM\\M / eV:", fSize=13
+	Button t1_edge, pos={22.00, 178.00}, size={190.00, 28.00}, proc=ButtonProc_1_VP, title="VBM edge", fSize=15
+	Button t1_cutedge, pos={238.00, 178.00}, size={190.00, 28.00}, proc=ButtonProc_1_2_VP, title="Cut-off edge", fSize=15
+	Button t1_bg, pos={22.00, 224.00}, size={190.00, 28.00}, proc=ButtonProc_2_VP, title="BG(VBM)", fSize=15
+	Button t1_cutbg, pos={238.00, 224.00}, size={190.00, 28.00}, proc=ButtonProc_2_2_VP, title="BG(Cut-off)", fSize=15
+	Button t1_vbmcalc, pos={22.00, 270.00}, size={190.00, 28.00}, proc=ButtonProc_bias_VBM_VP, title="Calc VBM", fSize=15
+	Button t1_cutcalc, pos={238.00, 270.00}, size={190.00, 28.00}, proc=ButtonProc_bias_cutoff_VP, title="Calc Cut-off", fSize=15
+	SetVariable t1_vbm, pos={22.00, 304.00}, size={190.00, 20.00}, title="\\f02E\\f00\\BVBM\\M / eV:", fSize=13
 	SetVariable t1_vbm, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:UPS_sel_VBM
-	SetVariable t1_cut, pos={238.00, 272.00}, size={190.00, 20.00}, title="\\f02E\\f00\\Bcut-off\\M / eV:", fSize=13
+	SetVariable t1_cut, pos={238.00, 304.00}, size={190.00, 20.00}, title="\\f02E\\f00\\Bcut-off\\M / eV:", fSize=13
 	SetVariable t1_cut, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:UPS_sel_Ecut
-	Button t1_calc, pos={125.00, 312.00}, size={200.00, 30.00}, proc=ButtonProc_bias_IP_VP, title="Calculate IP", fSize=16
-	SetVariable t1_ip, pos={125.00, 348.00}, size={200.00, 20.00}, title="IP / eV:", fSize=13
+	Button t1_calc, pos={125.00, 340.00}, size={200.00, 28.00}, proc=ButtonProc_bias_IP_VP, title="Calculate IP", fSize=16
+	SetVariable t1_ip, pos={125.00, 374.00}, size={200.00, 20.00}, title="IP / eV:", fSize=13
 	SetVariable t1_ip, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:UPS_sel_IP
-	TitleBox t1_status, pos={22.00, 374.00}, size={406.00, 18.00}, frame=0, fSize=11, fixedSize=1, variable=root:Macro_VP:UPS_sel_status
-	Button t1_table, pos={16.00, 406.00}, size={140.00, 26.00}, proc=ButtonProc_bias_table_VP, title="Show bias table", fSize=13
-	Button t1_copy, pos={162.00, 406.00}, size={140.00, 26.00}, proc=ButtonProc_extract_VP, title="Copy values", fSize=13
-	Button t1_clear, pos={308.00, 406.00}, size={140.00, 26.00}, proc=ButtonProc_bias_clear_VP, title="Clear all values…", fSize=13
-	Button t1_extrap, pos={16.00, 440.00}, size={432.00, 32.00}, proc=ButtonProc_bias_extrap_VP, title="Plot \f02E\f00\Bcut-off\M, \f02E\f00\BVBM\M, IP vs bias → IP(0 V)", fSize=15
-	SetVariable t1_ip0, pos={16.00, 480.00}, size={210.00, 22.00}, title="IP (0 V) / eV:", fSize=14
+	TitleBox t1_status, pos={22.00, 400.00}, size={406.00, 18.00}, frame=0, fSize=11, fixedSize=1, variable=root:Macro_VP:UPS_sel_status
+	Button t1_table, pos={16.00, 432.00}, size={140.00, 26.00}, proc=ButtonProc_bias_table_VP, title="Show bias table", fSize=13
+	Button t1_copy, pos={162.00, 432.00}, size={140.00, 26.00}, proc=ButtonProc_extract_VP, title="Copy values", fSize=13
+	Button t1_clear, pos={308.00, 432.00}, size={140.00, 26.00}, proc=ButtonProc_bias_clear_VP, title="Clear all values…", fSize=13
+	Button t1_extrap, pos={16.00, 466.00}, size={432.00, 30.00}, proc=ButtonProc_bias_extrap_VP, title="Plot \f02E\f00\Bcut-off\M, \f02E\f00\BVBM\M, IP vs bias → IP(0 V)", fSize=15
+	SetVariable t1_ip0, pos={16.00, 504.00}, size={210.00, 22.00}, title="IP (0 V) / eV:", fSize=14
 	SetVariable t1_ip0, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:IP0_UPS
-	SetVariable t1_ip0err, pos={238.00, 480.00}, size={210.00, 22.00}, title="± σ / eV:", fSize=14
+	SetVariable t1_ip0err, pos={238.00, 504.00}, size={210.00, 22.00}, title="± σ / eV:", fSize=14
 	SetVariable t1_ip0err, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:IP0_UPS_sigma
-	TitleBox t1_note, pos={16.00, 510.00}, frame=0, fSize=12, title="IP = hν − (E\\Bcut-off\\M − E\\BVBM\\M), hν = 21.22 eV, both from one spectrum."
-	TitleBox t1_note2, pos={16.00, 528.00}, frame=0, fSize=12, title="1 bias: IP as is. 2 biases: line. 3 or more: linear fit with σ."
+	TitleBox t1_note, pos={16.00, 534.00}, frame=0, fSize=12, title="IP = hν − (E\\Bcut-off\\M − E\\BVBM\\M), hν = 21.22 eV, both from one spectrum."
+	TitleBox t1_note2, pos={16.00, 552.00}, frame=0, fSize=12, title="1 bias: IP as is. 2 biases: line. 3 or more: linear fit with σ."
 
 	// ③ Left: LEET → vacuum level. Right: LEIPS → EA.
 	Button t2_load, pos={16.00, 36.00}, size={420.00, 30.00}, proc=ButtonProc_LEIPS_load, title="Load LEET, LEET(der), LEIPS  (+Shift: LEIPS only)", fSize=14
@@ -841,11 +841,11 @@ Window UPS_analysis() : Panel
 	SetVariable t4_eg, format="%.3f", limits={-Inf, Inf, 0}, value=root:Macro_VP:Eg_REELS
 
 	// Always visible: sample name and graph helpers for the top graph
-	SetVariable setvar_sample_name_UPS_analysis_VP, pos={10.00, 560.00}, size={440.00, 20.00}, proc=SetVarProc_UPS_analysis_VP, title="Sample name:"
+	SetVariable setvar_sample_name_UPS_analysis_VP, pos={10.00, 586.00}, size={440.00, 20.00}, proc=SetVarProc_UPS_analysis_VP, title="Sample name:"
 	SetVariable setvar_sample_name_UPS_analysis_VP, fSize=12, limits={-Inf, Inf, 0}, value=root:Macro_VP:UPS_analysis:sample_name
-	Button button4, pos={10.00, 586.00}, size={240.00, 26.00}, proc=ButtonProc_4_VP, title="Graph style (+Shift: hide Y axis)", fSize=13
-	Button button6, pos={256.00, 586.00}, size={94.00, 26.00}, proc=ButtonProc_6_VP, title="X exp (1%)", fSize=13
-	Button button5, pos={356.00, 586.00}, size={94.00, 26.00}, proc=ButtonProc_5_VP, title="Y exp (1%)", fSize=13
+	Button button4, pos={10.00, 612.00}, size={240.00, 26.00}, proc=ButtonProc_4_VP, title="Graph style (+Shift: hide Y axis)", fSize=13
+	Button button6, pos={256.00, 612.00}, size={94.00, 26.00}, proc=ButtonProc_6_VP, title="X exp (1%)", fSize=13
+	Button button5, pos={356.00, 612.00}, size={94.00, 26.00}, proc=ButtonProc_5_VP, title="Y exp (1%)", fSize=13
 	VP_ShowPanelTab(WinName(0, 64), NumVarOrDefault("root:Macro_VP:VP_panel_tab", 0))
 EndMacro
 
@@ -1861,29 +1861,43 @@ Function VP_DrawJoin(string win, variable xLeft, variable xRight, variable y, va
 	VP_DrawArrow(win, (xLeft + xRight) / 2, y, yEnd)
 End
 
+// One step feeding two columns: a short stem, a bar, then an arrow into each column.
+Function VP_DrawSplit(string win, variable xStem, variable yTop, variable yBar, variable xLeft, variable xRight, variable yEnd)
+
+	SetDrawEnv/W=$win linethick=2
+	DrawLine/W=$win xStem, yTop, xStem, yBar
+	SetDrawEnv/W=$win linethick=2
+	DrawLine/W=$win xLeft, yBar, xRight, yBar
+	VP_DrawArrow(win, xLeft, yBar, yEnd)
+	VP_DrawArrow(win, xRight, yBar, yEnd)
+End
+
 // Guides live on the ProgBack layer and are redrawn for the visible tab only.
 Function VP_DrawTabGuides(string win, variable tab)
 
 	SetDrawLayer/W=$win/K ProgBack
 	switch(tab)
 		case 0:
-			VP_DrawLabel(win, 18, 81, "Cursor(A, B)", 0)
-			VP_DrawArrow(win, 116, 118, 136)
-			VP_DrawLabel(win, 18, 135, "Cursor(C, D)", 0)
-			VP_DrawArrow(win, 116, 172, 190)
+			VP_DrawArrow(win, 116, 68, 82)
+			VP_DrawArrow(win, 116, 112, 130)
+			VP_DrawLabel(win, 18, 129, "Cursor(A, B)", 0)
+			VP_DrawArrow(win, 116, 166, 184)
+			VP_DrawLabel(win, 18, 183, "Cursor(C, D)", 0)
+			VP_DrawArrow(win, 116, 220, 238)
 			break
 		case 1:
 			SetDrawEnv/W=$win linefgc=(39321, 39321, 39321), fillpat=0
-			DrawRect/W=$win 12, 123, 448, 398
-			VP_DrawLabel(win, 24, 133, "Cursor(A, B)", 0)
-			VP_DrawLabel(win, 426, 133, "Cursor(E, F)", 1)
-			VP_DrawArrow(win, 190, 168, 184)
-			VP_DrawArrow(win, 260, 168, 184)
-			VP_DrawLabel(win, 24, 183, "Cursor(C, D)", 0)
-			VP_DrawLabel(win, 426, 183, "Cursor(G, H)", 1)
-			VP_DrawArrow(win, 190, 218, 234)
-			VP_DrawArrow(win, 260, 218, 234)
-			VP_DrawJoin(win, 117, 333, 251, 310)
+			DrawRect/W=$win 12, 123, 448, 424
+			VP_DrawSplit(win, 225, 152, 158, 117, 333, 176)
+			VP_DrawLabel(win, 24, 175, "Cursor(A, B)", 0)
+			VP_DrawLabel(win, 426, 175, "Cursor(E, F)", 1)
+			VP_DrawArrow(win, 190, 208, 222)
+			VP_DrawArrow(win, 260, 208, 222)
+			VP_DrawLabel(win, 24, 221, "Cursor(C, D)", 0)
+			VP_DrawLabel(win, 426, 221, "Cursor(G, H)", 1)
+			VP_DrawArrow(win, 190, 254, 268)
+			VP_DrawArrow(win, 260, 254, 268)
+			VP_DrawJoin(win, 117, 333, 284, 338)
 			break
 		case 2:
 			SetDrawEnv/W=$win linefgc=(39321, 39321, 39321), dash=3

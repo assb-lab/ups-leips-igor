@@ -64,7 +64,7 @@ UPS の IP は、元マクロと同じ光子エネルギー hν = 21.22 eV を�
 
 | タブ | 内容 |
 | --- | --- |
-| ① VB (0 V) | 0 V の価電子帯スペクトルの読み込み（1回の操作で1ファイル）、カーソル A–D、`VBM edge` → `BG(VBM)` → `Calc VBM`。この VBM は UPS–LEIPS グラフ用に別に保存 |
+| ① VB (0 V) | 0 V の価電子帯スペクトルの読み込み（1回の操作で1ファイル）→ `Put cursors A–D` → `VBM edge` → `BG(VBM)` → `Calc VBM`。この VBM は UPS–LEIPS グラフ用に別に保存 |
 | ② IP(bias) | バイアス印加スペクトルの読み込み（キャンセルするまで続けて選択）、カーソル A–H、バイアスごとのサブタブ、IP の計算、0 V への外挿 |
 | ③ LEIPS | 左列：LEET の読み込み → E_peak のフィット → E_vac → E_vac の線。右列：LEIPS の V_bias → E_vac 変換 → `CBM edge` → `BG(LEIPS)` → `Calculate EA` |
 | ④ UPS–LEIPS | 結果の転記と UPS–LEIPS グラフの作成 |
@@ -83,7 +83,7 @@ IP(V_bias) = hν − (E_cut-off − E_VBM)
 タブ②の中には、バイアスごとのサブタブ（初期値 -5 V・-7 V・-10 V、左から並ぶ）があります。各サブタブは、そのバイアスの E_VBM・E_cut-off・IP と、どのスペクトルから計算したかを保持します。別のバイアスを解析しても値は残り、サブタブを切り替えると表示が変わります。`New bias` に値を入れて `Add bias tab` を押すとサブタブを追加でき、`Remove this tab…` で削除できます。
 
 1. 解析するバイアスのサブタブを選び、そのバイアスのスペクトルを表示します。
-2. `Put cursors A–H` で8個のカーソルを置きます。
+2. サブタブ内の先頭にある `Put cursors A–H` で8個のカーソルを置きます。そこから矢印が VBM とカットオフの2列に分かれます。
    - 左の列（VBM）：A, B がエッジ、C, D が背景です。`VBM edge` → `BG(VBM)` → `Calc VBM` の順に実行します。
    - 右の列（カットオフ）：E, F がエッジ、G, H が背景です。`Cut-off edge` → `BG(Cut-off)` → `Calc Cut-off` の順に実行します。
    - 計算した値は、選択中のバイアスに保存されます。

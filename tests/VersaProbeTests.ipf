@@ -229,6 +229,11 @@ Function VPT_PanelSettings()
 	VPT_Assert(V_disable == 0, "first tab shows the 0 V VBM controls")
 	ControlInfo/W=VPT_AnalysisPanel t0_load
 	VPT_Assert(strsearch(S_recreation, "ButtonProc_load_once_VP", 0) >= 0, "0 V tab loads one file per click")
+	variable loadBottom = V_top + V_Height
+	ControlInfo/W=VPT_AnalysisPanel t0_cursor
+	variable cursorTop = V_top
+	ControlInfo/W=VPT_AnalysisPanel t0_edge
+	VPT_Assert(loadBottom < cursorTop && cursorTop < V_top, "Put cursors sits between Load and VBM edge in the flow")
 	ControlInfo/W=VPT_AnalysisPanel t1_load
 	VPT_Assert(strsearch(S_recreation, "ButtonProc_3_VP", 0) >= 0, "bias tab keeps repeated loading")
 	ControlInfo/W=VPT_AnalysisPanel vp_tabs
