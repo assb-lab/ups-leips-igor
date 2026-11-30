@@ -105,6 +105,10 @@ Function VPT_CoreBody()
 	Make/D/O/N=2 other = {0, 1}
 	VPT_Assert(!VP_CoefMatches(vbm, other, 1), "reject other source")
 	VPT_LinearExtrapolation()
+	Make/FREE/D/N=2 segment
+	VPT_Assert(VP_ClipLine(100, -10, 39, 0, -5, 105, segment) == 0 && abs(segment[0]) < 1e-12 && abs(segment[1] - 10.5) < 1e-12, "steep line clipped on a reversed axis")
+	VPT_Assert(VP_ClipLine(1, 0, 0, 10, 0, 2, segment) == 0 && segment[0] == 0 && segment[1] == 10, "flat visible line spans the axis")
+	VPT_Assert(VP_ClipLine(500, 1, 0, 10, 0, 2, segment) < 0 && segment[0] == 0 && segment[1] == 10, "line outside the box reported")
 	return 0
 End
 
@@ -331,6 +335,7 @@ Function VPT_FitIntegration()
 	VPT_Assert(VP_ValidateCursors("A", "B", 3, p1, p2) < 0, "missing cursor rejected")
 	DoWindow/K VPT_FitGraph
 	VPT_REELSAxis()
+	VPT_FitKeepsAxes()
 	VPT_LongNameFit()
 End
 
@@ -550,4 +555,41 @@ Function VPT_REELSAxis()
 	calc_VBM_or_Ecutoff_or_EA(4)
 	VPT_Assert(abs(eg - 989.5) < 1e-8, "kinetic-energy axis is converted to E_loss")
 	DoWindow/K VPT_REELSGraph
+End
+
+// Invented steep edge on a reversed, autoscaled axis: fitting must not widen the view.
+Function VPT_FitKeepsAxes()
+
+	Make/O/D/N=40 keepX = p, keepY = (p < 12) ? (100 - 10 * p) : 0
+	Display/N=VPT_AxisGraph keepY vs keepX
+	SetAxis/A/R bottom
+	DoUpdate/W=VPT_AxisGraph
+	GetAxis/W=VPT_AxisGraph/Q bottom
+	variable bottomStart = V_min
+	variable bottomEnd   = V_max
+	GetAxis/W=VPT_AxisGraph/Q left
+	variable leftStart = V_min
+	variable leftEnd   = V_max
+	Cursor/P A, keepY, 2
+	Cursor/P B, keepY, 6
+	Cursor/P C, keepY, 20
+	Cursor/P D, keepY, 30
+	fit_UPS_base("ignored", "coef_edge", 1)
+	fit_UPS_base("ignored", "coef_BG", 2)
+	DoUpdate/W=VPT_AxisGraph
+	GetAxis/W=VPT_AxisGraph/Q bottom
+	VPT_Assert(V_min == bottomStart && V_max == bottomEnd && V_min > V_max, "reversed bottom range kept after fitting")
+	GetAxis/W=VPT_AxisGraph/Q left
+	VPT_Assert(V_min == leftStart && V_max == leftEnd, "left range kept after fitting")
+	WAVE edgeCurve = TraceNameToWaveRef("VPT_AxisGraph", StringFromList(1, TraceNameList("VPT_AxisGraph", ";", 1)))
+	VPT_Assert(WaveMin(edgeCurve) >= (leftStart - 1e-9) && WaveMax(edgeCurve) <= (leftEnd + 1e-9), "edge line drawn only inside the visible range")
+	DoWindow/K VPT_AxisGraph
+	Display/N=VPT_AxisGraph
+	AppendToGraph/R keepY vs keepX
+	Cursor/P A, keepY, 2
+	Cursor/P B, keepY, 6
+	fit_UPS_base("ignored", "coef_edge", 1)
+	string fitTrace = StringFromList(1, TraceNameList("VPT_AxisGraph", ";", 1))
+	VPT_Assert(cmpstr(StringByKey("YAXIS", TraceInfo("VPT_AxisGraph", fitTrace, 0)), "right") == 0, "fit line uses the right axis of its trace")
+	DoWindow/K VPT_AxisGraph
 End

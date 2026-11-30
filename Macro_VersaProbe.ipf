@@ -552,34 +552,78 @@ Function fit_UPS_base(string name_savedata, string name_of_coef, variable typ)
 	string suffix = SelectString(typ == 3 || typ == 4, "VBM", "Ecut")
 	string role   = SelectString(typ == 1 || typ == 3, "BG", "edge")
 	name_savedata = VP_FitCurveName(Ywave, "_" + role + "_fit_" + suffix, typ)
-	GetAxis/Q bottom
-	variable xmin = V_min
-	variable xmax = V_max
-	GetAxis/Q left
-	variable ymin      = V_min
-	variable ymax      = V_max
+	// Draw the line only inside the range on screen, on the axes of the fitted trace,
+	// then restore that range so autoscaled axes do not grow to the whole line.
+	string graph = WinName(0, 1)
+	string trace = StringByKey("TNAME", CsrInfo($cursors))
+	string xaxis = StringByKey("XAXIS", TraceInfo(graph, trace, 0))
+	string yaxis = StringByKey("YAXIS", TraceInfo(graph, trace, 0))
+	DoUpdate/W=$graph
+	GetAxis/W=$graph/Q $xaxis
+	variable xStart = V_min
+	variable xEnd   = V_max
+	GetAxis/W=$graph/Q $yaxis
+	variable yStart    = V_min
+	variable yEnd      = V_max
 	variable intercept = coefficients[0]
 	variable slope     = coefficients[1]
-	variable lo        = min(intercept + slope * xmin, intercept + slope * xmax)
-	variable hi        = max(intercept + slope * xmin, intercept + slope * xmax)
-	if(slope != 0 && (hi > ymax || lo < ymin))
-		xmin = max(xmin, min((ymin - intercept) / slope, (ymax - intercept) / slope))
-		xmax = min(xmax, max((ymin - intercept) / slope, (ymax - intercept) / slope))
-	endif
-	if(xmax <= xmin)
-		GetAxis/Q bottom
-		xmin = V_min; xmax = V_max
-	endif
+	Make/FREE/D/N=2 segment
+	VP_ClipLine(intercept, slope, xStart, xEnd, yStart, yEnd, segment)
 	Make/D/O/N=2 folder:$name_savedata
 	WAVE fit = folder:$name_savedata
-	SetScale/P x, xmin, xmax - xmin, "", fit
-	fit = intercept + slope * (xmin + p * (xmax - xmin))
+	SetScale/I x, segment[0], segment[1], "", fit
+	fit = intercept + slope * x
 	Note/K fit, "VP_source=" + GetWavesDataFolder(Ywave, 2) + ";VP_kind=" + suffix + ";VP_output=fit_curve;VP_curve_kind=" + num2str(typ) + ";"
-	if(WhichListItem(name_savedata, TraceNameList("", ";", 1)) < 0)
-		AppendToGraph fit
-		ModifyGraph rgb($name_savedata)=(1, 16019, 65535)
+	if(WhichListItem(name_savedata, TraceNameList(graph, ";", 1)) < 0)
+		VP_AppendOnAxes(graph, fit, xaxis, yaxis)
+		ModifyGraph/W=$graph rgb($name_savedata)=(1, 16019, 65535)
 	endif
+	SetAxis/W=$graph $xaxis, xStart, xEnd
+	SetAxis/W=$graph $yaxis, yStart, yEnd
 	return 0
+End
+
+// X range of y = intercept + slope * x inside the visible box. Axis ends may be in
+// either order (reversed axes). Returns 0 if the line crosses the box, -1 if not.
+Function VP_ClipLine(variable intercept, variable slope, variable xa, variable xb, variable ya, variable yb, WAVE segment)
+
+	variable xlo = min(xa, xb)
+	variable xhi = max(xa, xb)
+	variable ylo = min(ya, yb)
+	variable yhi = max(ya, yb)
+	variable x1, x2, lo, hi
+	Redimension/D/N=2 segment
+	segment[0] = xlo
+	segment[1] = xhi
+	if(slope == 0)
+		return (intercept >= ylo && intercept <= yhi) ? 0 : -1
+	endif
+	x1 = (ylo - intercept) / slope
+	x2 = (yhi - intercept) / slope
+	lo = max(xlo, min(x1, x2))
+	hi = min(xhi, max(x1, x2))
+	if(hi <= lo)
+		return -1
+	endif
+	segment[0] = lo
+	segment[1] = hi
+	return 0
+End
+
+// Appends a waveform to the same (possibly right/top/free) axes as an existing trace.
+Function VP_AppendOnAxes(string graph, WAVE wv, string xaxis, string yaxis)
+
+	variable right = cmpstr(StringByKey("AXTYPE", AxisInfo(graph, yaxis)), "right") == 0
+	variable top   = cmpstr(StringByKey("AXTYPE", AxisInfo(graph, xaxis)), "top") == 0
+	if(right && top)
+		AppendToGraph/W=$graph/R=$yaxis/T=$xaxis wv
+	elseif(right)
+		AppendToGraph/W=$graph/R=$yaxis/B=$xaxis wv
+	elseif(top)
+		AppendToGraph/W=$graph/L=$yaxis/T=$xaxis wv
+	else
+		AppendToGraph/W=$graph/L=$yaxis/B=$xaxis wv
+	endif
 End
 
 Function ButtonProc_REELS_BG_VP(string ctrlName) : ButtonControl
