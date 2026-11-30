@@ -2268,9 +2268,12 @@ Function VP_ParseBlocks(WAVE/T rows, WAVE outX, WAVE outY, WAVE/T regions, WAVE 
 		if(n < 2 || strlen(TrimString(rows[first + 2])) == 0)
 			return -1
 		endif
-		// A full finite X,Y pair is a data row, never one of the five headers.
-		// Numeric scalars and labelled instrument metadata remain valid headers.
+		// MultiPak's fourth header can be a pair of numeric acquisition metadata.
+		// Other header rows, especially the fifth, must not consume measurements.
 		for(j = first; j < (first + 5); j += 1)
+			if(j == (first + 3))
+				continue
+			endif
 			line = TrimString(rows[j])
 			if(ItemsInList(line, ",") != 2)
 				continue

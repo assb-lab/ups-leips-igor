@@ -45,6 +45,16 @@ Function VPT_CoreBody()
 	VPT_Assert(VP_ParseBlocks(missingHeader, xx, yy, regions, starts, counts) < 0, "four headers must not silently consume first numeric point")
 	Make/FREE/T/N=7 numericMetadata = {"header1", "1486.6", "Region", "Pass energy,20", "header5", "0,0", "1,2"}
 	VPT_Assert(VP_ParseBlocks(numericMetadata, xx, yy, regions, starts, counts) == 0 && numpnts(xx) == 2, "five headers permit numeric scalar and labelled metadata")
+	// Invented values only: the fourth MultiPak header can itself be a numeric pair.
+	Make/FREE/T/N=8 pairedMetadata = {"1", "Synthetic instrument", "SyntheticRegion", "3,0.5", "Scale,2", "0,0", "1,2", "2,4"}
+	VPT_Assert(VP_ParseBlocks(pairedMetadata, xx, yy, regions, starts, counts) == 0, "fourth header permits numeric acquisition metadata")
+	VPT_Assert(numpnts(xx) == 3 && xx[0] == 0 && yy[0] == 0 && xx[2] == 2 && yy[2] == 4, "metadata excluded and every measurement retained")
+	VPT_Assert(starts[0] == 0 && counts[0] == 3, "paired metadata leaves correct spectrum boundaries")
+	Make/FREE/T/N=17 pairedMultiple = {"1", "Synthetic instrument", "SyntheticOne", "3,0.5", "Scale,2", "0,0", "1,2", "2,4", "", "1", "Synthetic instrument", "SyntheticTwo", "4,0.25", "Scale,2", "3,6", "4,8", "5,10"}
+	VPT_Assert(VP_ParseBlocks(pairedMultiple, xx, yy, regions, starts, counts) == 0 && numpnts(regions) == 2, "numeric acquisition metadata accepted in subsequent blocks")
+	VPT_Assert(starts[1] == 3 && counts[1] == 3 && xx[3] == 3 && yy[5] == 10, "later metadata excluded using block-relative header position")
+	Make/FREE/T/N=7 missingFinalHeader = {"1", "Synthetic instrument", "SyntheticRegion", "3,0.5", "0,0", "1,2", "2,4"}
+	VPT_Assert(VP_ParseBlocks(missingFinalHeader, xx, yy, regions, starts, counts) < 0, "numeric acquisition metadata does not hide a missing fifth header")
 	Make/FREE/T/N=16 multiple = {"h1", "h2", "first", "h4", "h5", "0,0", "1,2", "", "h1", "h2", "second", "h4", "h5", "2,3", "3,4", ""}
 	VPT_Assert(VP_ParseBlocks(multiple, xx, yy, regions, starts, counts) == 0 && numpnts(regions) == 2, "multiple blocks and trailing blank")
 	VPT_Assert(starts[1] == 2 && counts[1] == 2, "region point boundaries")
