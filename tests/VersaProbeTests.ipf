@@ -717,6 +717,15 @@ Function VPT_UPSLEIPSGraph()
 	GetWindow $graph, wsize
 	VPT_Assert(V_left == 0 && V_top == (53 + 3 * 258), "UPS-LEIPS graph in row 4, column 1")
 	VPT_Assert(strsearch(StringByKey("SETAXISFLAGS", AxisInfo(graph, "bottom")), "/R", 0) >= 0, "UPS-LEIPS energy axis stays reversed after freezing")
+	// A graph flipped by an older version is set back when it is selected.
+	GetAxis/W=$graph/Q bottom
+	variable leftEnd  = V_min
+	variable rightEnd = V_max
+	SetAxis/W=$graph bottom, rightEnd, leftEnd
+	VP_SelectUPSLEIPSGraph(graph)
+	DoUpdate/W=$graph
+	GetAxis/W=$graph/Q bottom
+	VPT_Assert(V_min == leftEnd && V_max == rightEnd && strsearch(StringByKey("SETAXISFLAGS", AxisInfo(graph, "bottom")), "/R", 0) >= 0, "selecting a flipped UPS-LEIPS graph reverses its energy axis again")
 	WAVE moved = ulLX_UPSLEIPS
 	VPT_Assert(abs(moved[0] - (-10 + 1 - 6)) < 1e-9, "LEIPS shifted by EF - EVBM - IP")
 	DoUpdate/W=$graph

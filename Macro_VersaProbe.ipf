@@ -1706,6 +1706,11 @@ Function VP_SelectUPSLEIPSGraph(string graph)
 	um = VP_ViewValue(view, "um", 1)
 	lo = VP_ViewValue(view, "lo", 0)
 	lm = VP_ViewValue(view, "lm", 1)
+	// The energy axis runs from high (left) to low (right). Graphs made by older
+	// versions may have lost the reverse setting or been flipped by Autoscale Axes.
+	DoUpdate/W=$graph
+	GetAxis/W=$graph/Q bottom
+	VP_SetAxisRange(graph, "bottom", max(V_min, V_max), min(V_min, V_max))
 	GetAxis/W=$graph/Q bottom
 	xl = V_min
 	xr = V_max
