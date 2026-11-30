@@ -7,14 +7,18 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "install_igor_alias.sh"
-CURRENT = "Macro_VersaProbe_v8_3_8.ipf"
+SOURCE = ROOT / "Macro_VersaProbe.ipf"
+VERSION = next(line.split()[4].removeprefix("v")
+               for line in SOURCE.read_text().splitlines()
+               if line.startswith("// Macro versa Probe v"))
+CURRENT = "Macro_VersaProbe_v" + VERSION.replace(".", "_") + ".ipf"
 
 
 class InstallerTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="ups-leips-alias-test-")
         self.addCleanup(self.temp.cleanup)
-        base = Path(self.temp.name)
+        base = Path(self.temp.name).resolve()
         self.dest = base / "Igor Procedures 日本語"
         self.dest.mkdir()
         self.backups = base / "ups-leips-igor-backups"
@@ -25,6 +29,7 @@ class InstallerTests(unittest.TestCase):
             "osascript",
             "#!/bin/bash\ncat >/dev/null\n"
             'if [[ "${ULI_TEST_FAIL:-0}" == 1 ]]; then exit 1; fi\n'
+            'if [[ "${ULI_TEST_NO_ALIAS:-0}" == 1 ]]; then exit 0; fi\n'
             'printf new-alias > "$3/$4"\n',
         )
         self.env = os.environ.copy()
@@ -43,13 +48,21 @@ class InstallerTests(unittest.TestCase):
     def assert_no_temp_alias(self):
         self.assertEqual(list(self.dest.glob(".ups-leips-alias.*")), [])
 
+    def assert_success(self, result):
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        self.assertIn("バージョン: " + VERSION + "\n", result.stdout)
+        self.assertIn("エイリアス: " + str(self.dest / CURRENT) + "\n", result.stdout)
+        self.assertIn("参照先: " + str(SOURCE) + "\n", result.stdout)
+
     def test_clean_install_and_reinstall(self):
         result = self.invoke()
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_success(result)
         self.assertEqual((self.dest / CURRENT).read_text(), "new-alias")
         self.assertFalse(self.backups.exists())
+        self.assert_no_temp_alias()
         result = self.invoke()
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_success(result)
         self.assertEqual(len(list(self.backups.glob("*/" + CURRENT))), 1)
         self.assert_no_temp_alias()
 
@@ -67,7 +80,7 @@ class InstallerTests(unittest.TestCase):
         for name in unrelated:
             (self.dest / name).write_text("keep")
         result = self.invoke()
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_success(result)
         backup_dir, = self.backups.iterdir()
         for name, content in originals.items():
             self.assertEqual((backup_dir / name).read_text(), content)
@@ -90,11 +103,45 @@ class InstallerTests(unittest.TestCase):
         self.assert_no_temp_alias()
 
     def test_backup_failure_preserves_all_originals(self):
-        original = self.dest / CURRENT
-        original.write_text("original")
+        originals = [CURRENT, "Macro_VersaProbe.ipf", "Macro_VersaProbe_v1_0_0.ipf"]
+        for name in originals:
+            (self.dest / name).write_text("original " + name)
         self.stub("cp", "#!/bin/bash\nexit 1\n")
         self.assertNotEqual(self.invoke().returncode, 0)
+        for name in originals:
+            self.assertEqual((self.dest / name).read_text(), "original " + name)
+        self.assert_no_temp_alias()
+
+    def test_backup_directory_failure_preserves_original(self):
+        original = self.dest / CURRENT
+        original.write_text("original")
+        self.backups.write_text("existing unrelated file")
+        self.assertNotEqual(self.invoke().returncode, 0)
         self.assertEqual(original.read_text(), "original")
+        self.assertEqual(self.backups.read_text(), "existing unrelated file")
+        self.assert_no_temp_alias()
+
+    def test_finder_success_without_alias_preserves_original(self):
+        original = self.dest / CURRENT
+        original.write_text("original")
+        self.env["ULI_TEST_NO_ALIAS"] = "1"
+        result = self.invoke()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("作成したエイリアスを確認できません", result.stderr)
+        self.assertEqual(original.read_text(), "original")
+        self.assertFalse(self.backups.exists())
+        self.assert_no_temp_alias()
+
+    def test_move_failure_preserves_all_originals_and_backups(self):
+        originals = [CURRENT, "Macro_VersaProbe.ipf", "Macro_VersaProbe_v1_0_0.ipf"]
+        for name in originals:
+            (self.dest / name).write_text("original " + name)
+        self.stub("mv", "#!/bin/bash\nexit 1\n")
+        self.assertNotEqual(self.invoke().returncode, 0)
+        backup_dir, = self.backups.iterdir()
+        for name in originals:
+            self.assertEqual((self.dest / name).read_text(), "original " + name)
+            self.assertEqual((backup_dir / name).read_text(), "original " + name)
         self.assert_no_temp_alias()
 
     def test_missing_destination_and_matching_directories_are_rejected(self):

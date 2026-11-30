@@ -2,13 +2,15 @@
 
 VersaProbe の測定データを解析する Igor Pro マクロの管理リポジトリです。UPS・LEIPS に加え、XPS、LEET、REELS、フェルミ端フィット、グラフ整形の処理を含みます。
 
-**バージョン：8.3.8 ／ 対象：Igor Pro 8（64 bit）／ リポジトリ：Private**
+**バージョン：8.3.9 ／ 対象：Igor Pro 8（64 bit）**
 
-既存の `Macro_VersaProbe_v8_3_8.ipf` を、内容を変更せず [Macro_VersaProbe.ipf](Macro_VersaProbe.ipf) として初期登録しました。構成と macOS の導入方法は [cv-analyzer](https://github.com/assb-lab/cv-analyzer) を参考にしています。取り込み元と SHA-256 は [初期登録の記録](docs/initial-import.md) に記載しています。
+既存の `Macro_VersaProbe_v8_3_8.ipf` を [Macro_VersaProbe.ipf](Macro_VersaProbe.ipf) として初期登録し、8.3.9 で解析・読み込み・導入処理の不具合を修正しました。構成と macOS の導入方法は [cv-analyzer](https://github.com/assb-lab/cv-analyzer) を参考にしています。取り込み元と SHA-256 は [初期登録の記録](docs/initial-import.md) に記載しています。
 
 ## 導入と起動
 
 ### macOS：エイリアスを作成する
+
+導入前に Igor Pro を終了してください。実行中に旧版の手順ウィンドウを保存すると、導入済みソースと食い違う可能性があります。
 
 ```sh
 git clone git@github.com:assb-lab/ups-leips-igor.git
@@ -16,7 +18,7 @@ cd ups-leips-igor
 ./scripts/install_igor_alias.sh
 ```
 
-[導入スクリプト](scripts/install_igor_alias.sh) はリポジトリのソースを参照する Finder エイリアス `Macro_VersaProbe_v8_3_8.ipf` を、次の既存フォルダに作成します。
+[導入スクリプト](scripts/install_igor_alias.sh) はリポジトリのソースを参照する Finder エイリアス `Macro_VersaProbe_v8_3_9.ipf` を、次の既存フォルダに作成します。
 
 ```text
 ~/Documents/WaveMetrics/Igor Pro 8 User Files/Igor Procedures
@@ -30,13 +32,13 @@ ULI_IGOR_PROCEDURES_DIR="/path/to/Igor Procedures" ./scripts/install_igor_alias.
 
 既存の `Macro_VersaProbe.ipf` と `Macro_VersaProbe_v<数字>_<数字>_<数字>.ipf` は、導入先の隣にある `ups-leips-igor-backups/<日時と識別子>/` にバックアップします。新しいエイリアスの作成と全対象のバックアップが成功してから置き換え、旧版の重複読み込みを防ぎます。同名のディレクトリがある場合は中止します。それ以外の名前のプロシージャは操作しません。
 
-作成後は Igor Pro を再起動し、**Macros → Macro_VersaProbe_v8_3_8 → UPS_analysis** からパネルを開きます。コマンドラインからは `UPS_analysis_new()` で起動できます。エイリアスはこのチェックアウトを参照するため、リポジトリを移動した場合は再作成してください。
+作成後は Igor Pro を再起動し、**Macros → Macro_VersaProbe_v8_3_9 → UPS_analysis** からパネルを開きます。コマンドラインからは `UPS_analysis_new()` で起動できます。エイリアスはこのチェックアウトを参照するため、リポジトリを移動した場合は再作成してください。
 
 ### プロシージャを直接開く
 
 1. 同じマクロの旧版が読み込まれていないことを確認します。Igor Procedures に元ファイルがある場合は、先に上記スクリプトで導入するか、元ファイルを同フォルダの外へ退避してください。
 2. Igor Pro の **File → Open File → Procedure** から `Macro_VersaProbe.ipf` を開き、コンパイルします。
-3. **Macros → Macro_VersaProbe_v8_3_8 → UPS_analysis** を選択します。
+3. **Macros → Macro_VersaProbe_v8_3_9 → UPS_analysis** を選択します。
 
 ## 主な処理
 
@@ -58,7 +60,7 @@ UPS の IP 計算には、元マクロに記載された `IP = 21.22 − (Ecutof
 ## 更新方法
 
 - 編集するファイルはリポジトリ内の `Macro_VersaProbe.ipf` です。導入後はエイリアスを通して同じソースが使われます。
-- バージョンを更新する際は、ソース先頭の `// Macro versa Probe v8.3.8`、メニュー名、この README と変更履歴を揃えます。導入スクリプトは先頭コメントからバージョンを読み取ります。
+- バージョンを更新する際は、ソース先頭の `// Macro versa Probe v8.3.9`、メニュー名、この README と変更履歴を揃えます。導入スクリプトは先頭コメントからバージョンを読み取ります。
 - 他の PC では `git pull --ff-only` 後に導入スクリプトを再実行し、Igor Pro を再起動します。
 - 測定データや Igor 実験ファイルはこのリポジトリの管理対象に含めません。
 
@@ -69,4 +71,56 @@ bash -n scripts/install_igor_alias.sh
 python3 -m unittest discover -s tests -v
 ```
 
-自動チェックでは Finder をスタブに置き換え、一時フォルダでバックアップ・置換範囲・失敗時の既存ファイル保持を確認します。GitHub Actions でも同じチェックを実行します。Igor のコンパイル、実測 CSV の解析、実際の Finder エイリアス作成は別途実機で確認してください。今回の初期登録では元マクロの解析処理を変更していません。
+自動チェックでは Finder をスタブに置き換え、一時フォルダでバックアップ・置換範囲・失敗時の既存ファイル保持・正常終了メッセージとエラー出力の不在を確認します。GitHub Actions は macOS のみで同じチェックを実行し、シェルには `/bin/bash` を使います。これらは Igor の解析テストや実際の Finder エイリアス作成とは別の検証です。
+
+同じワークフローの `IPT static checks` ジョブは、Git に登録されたすべての `.ipf` に構文チェック・Lint・整形確認を実行します。CI はソースを変更せず、整形差分があれば失敗します。[igor-dev-ci-poc](https://github.com/ks250206/igor-dev-ci-poc) を参考に、公式 macOS 版 IPT `v0.11.1-7-g67f3069` の ZIP を SHA-256 検証後に使用します。
+
+この IPT の表示上の使用期限は2027-02-24です。期限切れ・取得失敗・チェックサム不一致は CI を失敗させます。更新時は [公式配布元](https://docs.byte-physics.de/ipt/) の新しい macOS ZIP を確認し、ワークフローの `IPT_RELEASE` と `IPT_SHA256` を一緒に更新してください。
+
+Igor 本体の回帰テストは [tests/VersaProbeTests.ipf](tests/VersaProbeTests.ipf) の `VPT_Run()` です。**使い捨ての実験**に `Macro_VersaProbe.ipf` とともに読み込み、コンパイルして実行します。合成 wave を使って CSV の末尾・ゼロ点・不正値、CasaXPS の名前衝突、フィット係数の分離、交点、ピーク位置、旧データの互換性と解析表の保持を確認します。実行前に作業中の実験を保存し、実測データの入った実験では実行しないでください。実機・実測データの検証状況は PR 本文で区別して記録します。
+
+
+## 8.3.9 の互換性と安全性
+
+**1 Igor 実験ファイルにつき1解析**という従来の運用を維持します。`root:Macro_VP` の共通変数と従来の解析式を保持します。別の `.ipf` からの呼び出しはない運用を前提に、明確なタイポのある関数名・内部変数名は修正し、ファイル内の参照を揃えています。旧名の互換用ラッパーは追加していません。パネルを再度開いても保存済みの値や試料名を初期化しません。解析表も既存セルを保持し、編集した IP 用電圧列を解析時に上書きしません。新しい未入力セルは NaN とし、有限な X/Y の組だけをフィットに使います。
+
+VBM とカットオフの係数は `coef_edge_VBM`・`coef_BG_VBM`・`coef_edge_Ecut`・`coef_BG_Ecut` に分け、元 wave とフィットの種類を Note に記録します。従来の `coef_edge`・`coef_BG` は最後に成功した結果として残します。旧 PXP 内の保存済み数値と図は変更しません。元 wave や種類を特定できない旧係数から交点を再計算する場合は、必要なエッジと背景を再フィットしてください。旧実験の共通変数からの IP 計算は維持し、新規解析では VBM・カットオフの計算済み状態を確認します。
+
+CSV は全ブロックを検査してから数値 wave を作成します。末尾の空行がなくても最終領域を読み、正当な `(0,0)` を測定点として保持します。数値不正・非有限値・ヘッダーや点数不足は明示的なエラーです。再読込では一意の wave 名を使い、既存の数値 wave を上書きしません。装置の出力形式を仮定する点は従来どおりです。
+
+クリップボードをコマンドとして実行する項目は標準メニューから外しました。従来の `ec()` は手動呼び出し用に残し、内容を表示して確認を受けてから実行します。測定 CSV、`data/`、`results/` は Git の除外対象です。匿名化してレビューしたテスト CSV だけを `tests/fixtures/` に置けます。
+
+REELS の一次エネルギー 1000 eV、UPS の光子エネルギー 21.22 eV、バンドパスフィルターの定数とエネルギー軸の符号は、この修正では変更していません。測定条件との一致は解析時に確認してください。
+
+
+## 開発時の静的解析と整形
+
+[igorpro-8-development](https://github.com/assb-lab/igorpro-dev-skills/blob/main/skills/igorpro-8-development/SKILL.md) に従い、Igor Pro 8.04 を対象にします。使用可能な [IPT](https://docs.byte-physics.de/ipt/) を用意して次を実行します。
+
+```sh
+ipt --version
+ipt check Macro_VersaProbe.ipf tests/VersaProbeTests.ipf
+ipt lint Macro_VersaProbe.ipf tests/VersaProbeTests.ipf
+ipt format -i Macro_VersaProbe.ipf tests/VersaProbeTests.ipf
+git diff --check
+```
+
+IPT は使用期限があるため、期限切れや起動不能を成功と扱わないでください。整形後は差分を確認し、check と lint を再実行します。既存マクロの組み込み関数エラー処理を変えないため、`#pragma rtFunctionErrors=1` は本体へ無条件に追加せず、新しい回帰テストにだけ設定しています。
+
+CI ではこの互換性上の判断に合わせ、本体 `Macro_VersaProbe.ipf` だけ `lint --exclude CodeStyleDefaultPragmas` を使用します。pragma 推奨規則全体が除外されるため、他の既存 pragma の変更時は個別に確認してください。テストおよび今後追加する別の `.ipf` は全 Lint 規則を適用し、他の終了コードや警告を一括で無視しません。
+
+IPT は静的解析ツールであり、Igor Pro 本体のコンパイル・実行の代わりにはなりません。今回の確認内容と制約は [検証記録](docs/validation-8.3.9.md) を参照してください。
+
+
+### 命名整理
+
+| 旧名 | 新名 |
+| --- | --- |
+| `extract_vaules_VP` | `extract_values_VP` |
+| `ButtonProc_create_UPSLEIPS_grpah` | `ButtonProc_create_UPSLEIPS_graph` |
+| `intitCP_VP` | `initCopyOffset_VP` |
+| `Copytraces_oft` | `CopyTracesWithOffset_VP` |
+
+内部変数の `index_writtern`、`out_put_path`、他用途から残っていた `name_last_mImZ_wave` なども用途に合う名前へ修正しました。保存済みデータに使う `oftCP`・`intCP` などのグローバル名は変更していません。更新後は旧解析パネルを閉じ、Macros メニューから開き直してください。保存済みの解析値は保持します。
+
+XPS と LEET/LEIPS の共通読込処理は `VP_LoadSpectrumCSV` にまとめています。コピーのオフセット初期化はメニューから値を指定でき、キャンセル時は設定を変更しません。
