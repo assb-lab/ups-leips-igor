@@ -129,9 +129,14 @@ Function VPT_LinearExtrapolation()
 	VPT_Assert(abs(result[2] - W_sigma[0]) < 1e-9 && abs(result[4] - W_sigma[1]) < 1e-9, "matches CurveFit standard errors")
 	KillWaves/Z W_sigma
 	Make/FREE/D/N=2 twoX = {-10, -5}, twoY = {5.4, 5.5}
-	VPT_Assert(VP_LinearExtrapolate(twoY, twoX, result) < 0 && numtype(result[0]) == 2, "two biases rejected")
+	VPT_Assert(VP_LinearExtrapolate(twoY, twoX, result) == 0 && abs(result[0] - 5.6) < 1e-10 && abs(result[1] - 0.02) < 1e-10, "two biases give the line through them")
+	VPT_Assert(numtype(result[2]) == 2 && result[3] == 2, "two biases have no sigma")
+	Make/FREE/D/N=1 oneX = {-10}, oneY = {5.5}
+	VPT_Assert(VP_LinearExtrapolate(oneY, oneX, result) == 0 && result[0] == 5.5 && numtype(result[1]) == 2, "one bias gives its IP without a slope")
 	Make/FREE/D/N=3 sameX = {-5, -5, -5}
-	VPT_Assert(VP_LinearExtrapolate(fitY, sameX, result) < 0, "identical biases rejected")
+	VPT_Assert(VP_LinearExtrapolate(fitY, sameX, result) == 0 && abs(result[0] - mean(fitY)) < 1e-10 && numtype(result[1]) == 2, "equal biases give their mean without a slope")
+	Make/FREE/D/N=2 noneX = {NaN, -5}, noneY = {5.4, NaN}
+	VPT_Assert(VP_LinearExtrapolate(noneY, noneX, result) < 0 && result[3] == 0, "no finite pair rejected")
 End
 
 // Full graph/global integration suite must run in an empty disposable experiment.
@@ -235,6 +240,23 @@ Function VPT_PanelSettings()
 	VPT_Assert(V_disable == 1, "bias tab hides the VBM controls")
 	ControlInfo/W=VPT_AnalysisPanel button4
 	VPT_Assert(V_disable == 0, "shared graph controls stay visible on every tab")
+	ControlInfo/W=VPT_AnalysisPanel t1_biastabs
+	VPT_Assert(V_disable == 0 && V_value == 0 && strsearch(S_recreation, "-10 V", 0) >= 0, "default bias sub-tabs shown with -5 V selected")
+	VPT_Assert(cmpstr(GetUserData("VPT_AnalysisPanel", "t1_biastabs", "count"), "3") == 0, "three default bias sub-tabs")
+	VP_BiasRow(-3, 1)
+	VP_RefreshBiasTabs("VPT_AnalysisPanel")
+	ControlInfo/W=VPT_AnalysisPanel t1_biastabs
+	VPT_Assert(cmpstr(GetUserData("VPT_AnalysisPanel", "t1_biastabs", "count"), "4") == 0 && V_value == 1, "added bias tab sorted before -5 V; selection kept")
+	VP_RemoveBias(-3)
+	VP_RefreshBiasTabs("VPT_AnalysisPanel")
+	ControlInfo/W=VPT_AnalysisPanel t1_biastabs
+	VPT_Assert(cmpstr(GetUserData("VPT_AnalysisPanel", "t1_biastabs", "count"), "3") == 0 && strsearch(S_recreation, "-3 V", 0) < 0, "removed bias tab disappears")
+	DrawAction/W=VPT_AnalysisPanel/L=ProgBack commands
+	VPT_Assert(strsearch(S_recreation, "arrow", 0) >= 0 && strsearch(S_recreation, "Cursor(G, H)", 0) >= 0, "bias tab draws flow arrows and cursor labels")
+	VP_ShowPanelTab("VPT_AnalysisPanel", 3)
+	DrawAction/W=VPT_AnalysisPanel/L=ProgBack commands
+	VPT_Assert(strsearch(S_recreation, "Cursor(G, H)", 0) < 0, "guides of a hidden tab are removed")
+	VP_ShowPanelTab("VPT_AnalysisPanel", 1)
 	DoWindow/K VPT_AnalysisPanel
 	Execute "UPS_analysis_new()"
 	DoWindow/C VPT_AnalysisPanel
@@ -345,82 +367,99 @@ End
 Function VPT_BiasWorkflow()
 
 	VP_InitAnalysis()
-	VP_ClearBiasTable()
-	NVAR ip0 = root:Macro_VP:IP0_UPS
+	VP_ClearBiasValues()
+	NVAR ip0   = root:Macro_VP:IP0_UPS
+	WAVE biasW = root:Macro_VP:UPS_bias:Bias_V
+	VPT_Assert(numpnts(biasW) == 3 && biasW[0] == -5 && biasW[2] == -10, "default biases nearest 0 V first")
 	VPT_Assert(numtype(ip0) == 2, "cleared extrapolation is NaN")
-	VPT_Assert(VP_AddBiasPoint(NaN, 1, 2, "") < 0, "missing bias rejected")
-	VPT_Assert(VP_AddBiasPoint(-5, NaN, 2, "") < 0, "missing VBM rejected")
-	VPT_AddSyntheticBias(-7, 0)
-	VPT_AddSyntheticBias(-10, 0)
-	VPT_AddSyntheticBias(-5, 0)
-	WAVE   biasW   = root:Macro_VP:UPS_bias:Bias_V
-	WAVE   vbmW    = root:Macro_VP:UPS_bias:EVBM_bias
-	WAVE   ecutW   = root:Macro_VP:UPS_bias:Ecut_bias
-	WAVE   ipW     = root:Macro_VP:UPS_bias:IP_bias
-	WAVE/T sources = root:Macro_VP:UPS_bias:Source_path
-	VPT_Assert(numpnts(biasW) == 3 && biasW[0] == -10 && biasW[2] == -5, "rows sorted by bias")
-	VPT_Assert(cmpstr(sources[0], "synthetic_-10") == 0 && vbmW[0] == -9, "row values follow their bias when sorted")
-	VPT_Assert(abs(ipW[0] - 5.52) < 1e-9 && abs(ipW[1] - 5.58) < 1e-9, "IP = hv - (Ecut - EVBM) of the same spectrum")
-	VPT_AddSyntheticBias(-7, 0.3)
-	VPT_Assert(numpnts(biasW) == 3 && abs(ipW[1] - 5.28) < 1e-9, "same bias replaces its row")
-	VPT_AddSyntheticBias(-7, 0)
-	ecutW[1] = NaN
+	VPT_Assert(VP_SetBiasEdge(NaN, 1, 2, "") < 0 && VP_SetBiasEdge(-5, 1, NaN, "") < 0, "missing bias or value rejected")
 	variable aborted = 0
 	try
 		VP_ExtrapolateBiasIP(0)
 	catch
 		aborted = 1
 	endtry
-	VPT_Assert(aborted && numtype(ip0) == 2, "row excluded with NaN leaves too few biases")
-	VPT_AddSyntheticBias(-7, 0)
+	VPT_Assert(aborted && numtype(ip0) == 2, "extrapolation without any IP is refused")
+	// Only -10 V analysed: one bias is enough.
+	VPT_SetSyntheticBias(-10, "spec10")
+	WAVE   vbmW  = root:Macro_VP:UPS_bias:EVBM_bias
+	WAVE   ecutW = root:Macro_VP:UPS_bias:Ecut_bias
+	WAVE   ipW   = root:Macro_VP:UPS_bias:IP_bias
+	WAVE/T ecutS = root:Macro_VP:UPS_bias:Ecut_source
+	VPT_Assert(abs(ipW[2] - 5.52) < 1e-9 && numtype(ipW[0]) == 2, "IP stored only for the analysed bias")
 	VP_ExtrapolateBiasIP(0)
-	NVAR slope = root:Macro_VP:IP0_UPS_slope
-	NVAR sigma = root:Macro_VP:IP0_UPS_sigma
-	VPT_Assert(abs(ip0 - 5.72) < 1e-9 && abs(slope - 0.02) < 1e-9 && sigma < 1e-8, "IP extrapolated to 0 V")
-	Redimension/N=2 ipW
-	VP_InitBiasTable()
-	VPT_Assert(numpnts(ipW) == 3 && numtype(ipW[2]) == 2, "shortened column padded with NaN")
-	VP_UpdateBiasIP()
-	VPT_Assert(abs(ipW[2] - 5.62) < 1e-9, "padded IP recomputed from its edges")
-	VPT_CalcFromGlobals()
-	VPT_FillAndDraw()
-End
-
-// The table row comes from the VBM and cut-off globals of one spectrum.
-Function VPT_CalcFromGlobals()
-
-	WAVE       biasW                        = root:Macro_VP:UPS_bias:Bias_V
-	NVAR       biasV                        = root:Macro_VP:UPS_bias_V
-	NVAR       vbm                          = root:Macro_VP:VBM_UPS
-	NVAR       ecut                         = root:Macro_VP:Ecutoff_UPS
-	variable/G root:Macro_VP:VP_VBM_valid   = 1
-	variable/G root:Macro_VP:VP_Ecut_valid  = 1
-	string/G   root:Macro_VP:VP_VBM_source  = "root:syntheticA"
-	string/G   root:Macro_VP:VP_Ecut_source = "root:syntheticB"
-	biasV = -3
-	vbm   = 1 + biasV
-	ecut  = 21.22 - (5.72 + 0.02 * biasV) + vbm
-	variable aborted = 0
-	try
-		VP_CalcBiasIP()
-	catch
-		aborted = 1
-	endtry
-	VPT_Assert(aborted && numpnts(biasW) == 3, "VBM and cut-off from different spectra are refused")
-	SVAR cutSource = root:Macro_VP:VP_Ecut_source
-	cutSource = "root:syntheticA"
-	VPT_Assert(strlen(WinName(0, 1)) == 0, "no graph is open for the headless calculation")
-	VP_CalcBiasIP()
-	NVAR ip = root:Macro_VP:IP_UPS
-	VPT_Assert(numpnts(biasW) == 4 && biasW[3] == -3 && abs(ip - 5.66) < 1e-9, "same-spectrum IP added as a row")
-	biasV   = NaN
+	VPT_Assert(abs(ip0 - 5.52) < 1e-9, "one bias gives its own IP")
+	// The VBM of one spectrum and the cut-off of another are not combined.
+	VP_SetBiasEdge(-7, 1, -6, "specA")
+	VP_SetBiasEdge(-7, 2, 21.22 - 5.58 - 6, "specB")
+	VPT_Assert(numtype(ipW[1]) == 2, "mixed spectra give no IP")
+	NVAR selected = root:Macro_VP:UPS_bias_V
+	SVAR status   = root:Macro_VP:UPS_sel_status
+	VP_SelectBias(-7)
+	VPT_Assert(strsearch(status, "different spectra", 0) >= 0, "status explains the mixed spectra")
 	aborted = 0
 	try
 		VP_CalcBiasIP()
 	catch
 		aborted = 1
 	endtry
-	VPT_Assert(aborted && numpnts(biasW) == 4, "IP without a bias is refused")
+	VPT_Assert(aborted, "Calculate IP refuses mixed spectra")
+	VPT_SetSyntheticBias(-7, "spec7")
+	VPT_Assert(abs(ipW[1] - 5.58) < 1e-9, "recalculating on one spectrum restores the IP")
+	VP_ExtrapolateBiasIP(0)
+	NVAR slope = root:Macro_VP:IP0_UPS_slope
+	NVAR sigma = root:Macro_VP:IP0_UPS_sigma
+	VPT_Assert(abs(ip0 - 5.72) < 1e-9 && abs(slope - 0.02) < 1e-9 && numtype(sigma) == 2, "two biases extrapolate without sigma")
+	VPT_SetSyntheticBias(-5, "spec5")
+	VP_ExtrapolateBiasIP(0)
+	VPT_Assert(abs(ip0 - 5.72) < 1e-9 && sigma < 1e-8, "three biases extrapolate with sigma")
+	// Each bias keeps its own state while another is selected.
+	VP_SelectBias(-10)
+	NVAR selVBM = root:Macro_VP:UPS_sel_VBM
+	NVAR selIP  = root:Macro_VP:UPS_sel_IP
+	VPT_Assert(selVBM == -9 && abs(selIP - 5.52) < 1e-9 && cmpstr(ecutS[2], "spec10") == 0, "-10 V state kept")
+	VP_SelectBias(-5)
+	VPT_Assert(selVBM == -4 && abs(selIP - 5.62) < 1e-9, "-5 V state kept")
+	ecutW[0] = NaN
+	VP_ExtrapolateBiasIP(0)
+	VPT_Assert(abs(ip0 - 5.72) < 1e-9 && numtype(sigma) == 2, "NaN cell excludes its bias")
+	VPT_SetSyntheticBias(-5, "spec5")
+	Redimension/N=2 ipW
+	VP_InitBiasTable()
+	VPT_Assert(numpnts(ipW) == 3 && numtype(ipW[2]) == 2, "shortened column padded with NaN")
+	VP_UpdateBiasIP()
+	VPT_Assert(abs(ipW[2] - 5.52) < 1e-9, "padded IP recomputed from its edges")
+	VPT_Assert(VP_RemoveBias(-7) == 0 && numpnts(biasW) == 2 && biasW[1] == -10, "bias removed with its values")
+	VP_RemoveBias(-5)
+	VPT_Assert(VP_RemoveBias(-10) < 0 && numpnts(biasW) == 1, "the last bias cannot be removed")
+	VP_BiasRow(-5, 1)
+	VP_BiasRow(-7, 1)
+	VPT_SetSyntheticBias(-5, "spec5")
+	VPT_SetSyntheticBias(-7, "spec7")
+	VPT_CalcSelected()
+	VPT_FillAndDraw()
+End
+
+// Calculate IP uses the selected bias tab and needs no open graph.
+Function VPT_CalcSelected()
+
+	NVAR selected = root:Macro_VP:UPS_bias_V
+	VPT_Assert(strlen(WinName(0, 1)) == 0, "no graph is open for the headless calculation")
+	VP_SelectBias(-7)
+	VP_CalcBiasIP()
+	NVAR ip   = root:Macro_VP:IP_UPS
+	NVAR vbm  = root:Macro_VP:VBM_UPS
+	NVAR ecut = root:Macro_VP:Ecutoff_UPS
+	VPT_Assert(abs(ip - 5.58) < 1e-9 && vbm == -6, "Calculate IP reports the selected bias")
+	selected = -2
+	variable aborted = 0
+	try
+		VP_CalcBiasIP()
+	catch
+		aborted = 1
+	endtry
+	VPT_Assert(aborted, "a bias without a tab is refused")
+	VP_SelectBias(-5)
 End
 
 Function VPT_FillAndDraw()
@@ -457,14 +496,15 @@ Function VPT_FillAndDraw()
 	DoWindow/K VP_IP_vs_bias
 	DoWindow/K VP_bias_table
 	WAVE biasW = root:Macro_VP:UPS_bias:Bias_V
-	VP_ClearBiasTable()
-	VPT_Assert(numpnts(biasW) == 0 && numtype(ip0) == 2, "clearing removes rows and the extrapolation")
+	WAVE ipW   = root:Macro_VP:UPS_bias:IP_bias
+	VP_ClearBiasValues()
+	VPT_Assert(numpnts(biasW) == 3 && numtype(ipW[0]) == 2 && numtype(ip0) == 2, "clearing keeps the bias tabs and removes values")
 End
 
-// offset shifts the cut-off to check that a repeated bias replaces its row.
-Function VPT_AddSyntheticBias(variable bias, variable offset)
+// Both edges of one synthetic spectrum at this bias.
+Function VPT_SetSyntheticBias(variable bias, string source)
 
 	variable vbm  = 1 + bias
-	variable ecut = 21.22 - (5.72 + 0.02 * bias) + vbm + offset
-	VPT_Assert(VP_AddBiasPoint(bias, vbm, ecut, "synthetic_" + num2str(bias)) == 0, "bias row added")
+	variable ecut = 21.22 - (5.72 + 0.02 * bias) + vbm
+	VPT_Assert(VP_SetBiasEdge(bias, 1, vbm, source) == 0 && VP_SetBiasEdge(bias, 2, ecut, source) == 0, "bias edges stored")
 End
