@@ -220,6 +220,12 @@ Function VPT_PanelSettings()
 	VPT_Assert(bandpass == 3, "opening panel preserves the computation's bandpass filter")
 	ControlInfo/W=VPT_AnalysisPanel t0_calc
 	VPT_Assert(V_disable == 0, "first tab shows the 0 V VBM controls")
+	ControlInfo/W=VPT_AnalysisPanel t0_load
+	VPT_Assert(strsearch(S_recreation, "ButtonProc_load_once_VP", 0) >= 0, "0 V tab loads one file per click")
+	ControlInfo/W=VPT_AnalysisPanel t1_load
+	VPT_Assert(strsearch(S_recreation, "ButtonProc_3_VP", 0) >= 0, "bias tab keeps repeated loading")
+	ControlInfo/W=VPT_AnalysisPanel vp_tabs
+	VPT_Assert(strsearch(S_recreation, "② IP(bias)", 0) >= 0, "second tab is labelled IP(bias)")
 	ControlInfo/W=VPT_AnalysisPanel t1_calc
 	VPT_Assert(V_disable == 1, "first tab hides the biased cut-off controls")
 	VP_ShowPanelTab("VPT_AnalysisPanel", 1)

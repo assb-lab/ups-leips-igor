@@ -48,6 +48,30 @@ Function XPSload1_VP()
 	VP_LoadSpectrumCSV(-1)
 End
 
+// One file per click: same setup as XPSload_VP without its repeat loop.
+Function VP_LoadOnce()
+
+	NewDataFolder/O root:Macro_VP
+	NVAR/Z plotn = root:Macro_VP:plotn
+	if(!NVAR_Exists(plotn))
+		variable/G root:Macro_VP:plotn = 0
+	endif
+	SVAR/Z xl = root:Macro_VP:Xlist
+	if(!SVAR_Exists(xl))
+		string/G root:Macro_VP:Xlist = ""
+	endif
+	SVAR/Z yl = root:Macro_VP:Ylist
+	if(!SVAR_Exists(yl))
+		string/G root:Macro_VP:Ylist = ""
+	endif
+	XPSload1_VP()
+End
+
+Function ButtonProc_load_once_VP(string ctrlName) : ButtonControl
+
+	VP_LoadOnce()
+End
+
 // Shared staged CSV import; derivative=-1 uses XPS axes, 0/1 use LEET axes.
 Function VP_LoadSpectrumCSV(variable derivative)
 
@@ -723,12 +747,12 @@ Window UPS_analysis() : Panel
 	NewPanel/W=(831, 349, 1305, 863) as "UPS_analysis"
 	ModifyPanel fixedSize=1
 	TabControl vp_tabs, pos={6.00, 6.00}, size={462.00, 436.00}, proc=VP_TabProc, fSize=12
-	TabControl vp_tabs, tabLabel(0)="① VB (0 V)", tabLabel(1)="② Bias → IP", tabLabel(2)="③ LEIPS"
+	TabControl vp_tabs, tabLabel(0)="① VB (0 V)", tabLabel(1)="② IP(bias)", tabLabel(2)="③ LEIPS"
 	TabControl vp_tabs, tabLabel(3)="④ UPS–LEIPS", tabLabel(4)="REELS", value=0
 
 	// ① UPS valence band measured at 0 V
 	TitleBox t0_title, pos={16.00, 36.00}, frame=0, fSize=14, title="\\f01VBM from the valence band spectrum (0 V)"
-	Button t0_load, pos={16.00, 62.00}, size={210.00, 34.00}, proc=ButtonProc_3_VP, title="Load UPS spectra (*.csv)", fSize=14
+	Button t0_load, pos={16.00, 62.00}, size={210.00, 34.00}, proc=ButtonProc_load_once_VP, title="Load UPS spectrum (*.csv)", fSize=14
 	Button t0_cursor, pos={236.00, 62.00}, size={210.00, 34.00}, proc=ButtonProc_for_VB_fitting_VP, title="Put cursors A–D", fSize=14
 	Button t0_edge, pos={16.00, 108.00}, size={140.00, 40.00}, proc=ButtonProc_1_VP, title="VBM edge (A, B)", fSize=14
 	Button t0_bg, pos={166.00, 108.00}, size={140.00, 40.00}, proc=ButtonProc_2_VP, title="BG (C, D)", fSize=14
