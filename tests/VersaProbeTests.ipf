@@ -226,6 +226,7 @@ Function VPT_GlobalBody()
 	VPT_PanelSettings()
 	VPT_FitIntegration()
 	VPT_BiasWorkflow()
+	VPT_LiveFit()
 	VPT_UPSLEIPSGraph()
 End
 
@@ -273,6 +274,12 @@ Function VPT_PanelSettings()
 	VP_RefreshBiasTabs("VPT_AnalysisPanel")
 	ControlInfo/W=VPT_AnalysisPanel t1_biastabs
 	VPT_Assert(cmpstr(GetUserData("VPT_AnalysisPanel", "t1_biastabs", "count"), "3") == 0 && strsearch(S_recreation, "-3 V", 0) < 0, "removed bias tab disappears")
+	ControlInfo/W=VPT_AnalysisPanel t1_graph
+	VPT_Assert(V_flag == 3 && V_disable == 0, "spectrum graph select box shown in the bias tab")
+	ControlInfo/W=VPT_AnalysisPanel t1_live
+	VPT_Assert(V_flag == 2 && V_disable == 0, "live fit toggle shown in the bias tab")
+	ControlInfo/W=VPT_AnalysisPanel t1_note
+	VPT_Assert(V_flag == 0, "formula notes removed")
 	ControlInfo/W=VPT_AnalysisPanel t1_edge
 	variable vbmLeft = V_left
 	ControlInfo/W=VPT_AnalysisPanel t1_cutedge
@@ -752,4 +759,59 @@ Function VPT_AxisRanges(string graph, WAVE ranges)
 	GetAxis/W=$graph/Q right
 	ranges[4] = V_min
 	ranges[5] = V_max
+End
+
+// Invented spectrum with a VBM edge (A-D) and a cut-off (E-H), as in VPT_FitIntegration.
+Function VPT_LiveFit()
+
+	VP_InitAnalysis()
+	VP_ClearBiasValues()
+	Make/O/D/N=12 liveX = 50 - 2 * p, liveY = 0
+	liveY[0, 2] = 2 * liveX[p] + 2
+	liveY[6, 8] = 3 * liveX[p] - 40
+	Display/N=VPT_LiveGraph liveY vs liveX
+	VPT_Assert(WhichListItem("VPT_LiveGraph", VP_GraphMenuList()) >= 0 && WhichListItem("(none)", VP_GraphMenuList()) == 0, "graph select box lists open graphs")
+	VP_LinkBiasGraph(-7, "VPT_LiveGraph")
+	VPT_Assert(VP_BiasForGraph("VPT_LiveGraph") == -7 && cmpstr(VP_BiasGraph(-7), "VPT_LiveGraph") == 0, "graph linked to -7 V")
+	VP_LinkBiasGraph(-5, "VPT_LiveGraph")
+	VPT_Assert(VP_BiasForGraph("VPT_LiveGraph") == -5 && strlen(VP_BiasGraph(-7)) == 0, "a graph belongs to one bias at a time")
+	VP_LinkBiasGraph(-7, "VPT_LiveGraph")
+	VP_BiasRow(-3, 1)
+	VPT_Assert(cmpstr(VP_BiasGraph(-7), "VPT_LiveGraph") == 0, "link follows its bias when rows are sorted")
+	VP_RemoveBias(-3)
+	Cursor/P A, liveY, 0
+	Cursor/P B, liveY, 2
+	Cursor/P C, liveY, 3
+	Cursor/P D, liveY, 5
+	Cursor/P E, liveY, 6
+	Cursor/P F, liveY, 8
+	Cursor/P G, liveY, 9
+	Cursor/P H, liveY, 11
+	NVAR live = root:Macro_VP:UPS_live_fit
+	live = 0
+	VPT_Assert(VP_LiveFit("VPT_LiveGraph", "A") == 0, "live fit off does nothing")
+	live = 1
+	VP_UpdateLiveHooks()
+	GetWindow VPT_LiveGraph, hook(VP_live)
+	VPT_Assert(strsearch(S_value, "VP_LiveFitHook", 0) >= 0, "live fit hook installed on the linked graph")
+	VPT_Assert(VP_LiveFit("VPT_LiveGraph", "A") == 0, "VBM edge alone is an incomplete state, skipped quietly")
+	VPT_Assert(VP_LiveFit("VPT_LiveGraph", "C") == 1, "moving C refits the background and calculates the VBM")
+	VPT_Assert(VP_LiveFit("VPT_LiveGraph", "E") == 0, "cut-off edge alone is skipped quietly")
+	VPT_Assert(VP_LiveFit("VPT_LiveGraph", "H") == 1, "moving H refits the background and calculates the cut-off")
+	WAVE     vbmW  = root:Macro_VP:UPS_bias:EVBM_bias
+	WAVE     ecutW = root:Macro_VP:UPS_bias:Ecut_bias
+	WAVE     ipW   = root:Macro_VP:UPS_bias:IP_bias
+	variable row   = VP_BiasRow(-7, 0)
+	VPT_Assert(abs(vbmW[row] + 1) < 1e-8 && abs(ecutW[row] - 40 / 3) < 1e-8, "live fit stores VBM and cut-off in the linked bias")
+	VPT_Assert(abs(ipW[row] - (21.22 - (40 / 3 + 1))) < 1e-8, "live fit updates the IP of the linked bias")
+	NVAR selected = root:Macro_VP:UPS_bias_V
+	VPT_Assert(selected == -7, "live fit selects the linked bias")
+	VPT_Assert(strsearch(AnnotationInfo("VPT_LiveGraph", "label_IP"), "IP = ", 0) >= 0, "IP label drawn on the spectrum graph")
+	live = 0
+	VP_UpdateLiveHooks()
+	GetWindow VPT_LiveGraph, hook(VP_live)
+	VPT_Assert(strlen(S_value) == 0, "live fit hook removed when switched off")
+	DoWindow/K VPT_LiveGraph
+	VPT_Assert(strlen(VP_BiasGraph(-7)) == 0, "a closed graph is no longer linked")
+	VP_ClearBiasValues()
 End

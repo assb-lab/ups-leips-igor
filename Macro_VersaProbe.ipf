@@ -657,7 +657,7 @@ Function ButtonProc_REELS_bg_label_VP(string ctrlName) : ButtonControl
 	VP_FitBackground("REELS")
 End
 
-Function calc_VBM_or_Ecutoff_or_EA(variable typ)
+Function calc_VBM_or_Ecutoff_or_EA(variable typ, [variable quiet])
 
 	if(typ < 1 || typ > 4)
 		Abort "Unknown result kind."
@@ -689,7 +689,9 @@ Function calc_VBM_or_Ecutoff_or_EA(variable typ)
 
 	switch(typ) // numeric switch
 		case 1: // execute if case matches expression
-			print "EVBM= " + label_VBM
+			if(ParamIsDefault(quiet) || !quiet)
+				print "EVBM= " + label_VBM
+			endif
 			label_VBM = "\\f02E\\f00\\BVBM\\M = " + label_VBM
 			TextBox/C/N=label_VBM/F=0/A=RC/X=4.0/Y=40.00/B=1 label_VBM
 
@@ -699,7 +701,9 @@ Function calc_VBM_or_Ecutoff_or_EA(variable typ)
 			VP_RecordResult(source, 1)
 			break // exit from switch
 		case 2:
-			print "Ecutoff= " + label_VBM
+			if(ParamIsDefault(quiet) || !quiet)
+				print "Ecutoff= " + label_VBM
+			endif
 			label_VBM = "\\f02E\\f00\\Bcut-off\\M = " + label_VBM
 			TextBox/C/N=label_Ecutoff/F=0/A=RC/X=4.0/Y=29/B=1 label_VBM
 			variable/G data_folder:$(NameOfWave(source) + "_Ecutoff") = x
@@ -829,37 +833,39 @@ Window UPS_analysis() : Panel
 
 	// ② UPS with applied bias. One sub-tab per bias keeps its own VBM, cut-off and IP.
 	Button t1_load, pos={16.00, 34.00}, size={432.00, 28.00}, proc=ButtonProc_3_VP, title="Load UPS spectra (*.csv)", fSize=14
-	Button t1_cursor, pos={125.00, 128.00}, size={200.00, 24.00}, proc=ButtonProc_for_IP_fitting_VP, title="Put cursors A–H", fSize=14
+	PopupMenu t1_graph, pos={22.00, 126.00}, size={250.00, 20.00}, proc=VP_BiasGraphPopProc, title="Spectrum graph:", fSize=12
+	PopupMenu t1_graph, mode=1, popvalue="(none)", value=#"VP_GraphMenuList()"
+	CheckBox t1_live, pos={290.00, 128.00}, size={150.00, 16.00}, proc=VP_LiveFitProc, title="Live fit on cursor move", fSize=12
+	CheckBox t1_live, variable=root:Macro_VP:UPS_live_fit
+	Button t1_cursor, pos={125.00, 156.00}, size={200.00, 24.00}, proc=ButtonProc_for_IP_fitting_VP, title="Put cursors A–H", fSize=14
 	SetVariable t1_newbias, pos={16.00, 70.00}, size={170.00, 22.00}, title="New bias / V:", fSize=13
 	SetVariable t1_newbias, limits={-Inf, Inf, 1}, value=root:Macro_VP:UPS_new_bias
 	Button t1_addbias, pos={192.00, 68.00}, size={110.00, 24.00}, proc=ButtonProc_add_bias_VP, title="Add bias tab", fSize=13
 	Button t1_rmbias, pos={308.00, 68.00}, size={140.00, 24.00}, proc=ButtonProc_remove_bias_VP, title="Remove this tab…", fSize=13
-	TabControl t1_biastabs, pos={12.00, 98.00}, size={436.00, 326.00}, proc=VP_BiasTabProc, fSize=12, appearance={os9}
+	TabControl t1_biastabs, pos={12.00, 98.00}, size={436.00, 354.00}, proc=VP_BiasTabProc, fSize=12, appearance={os9}
 	TabControl t1_biastabs, tabLabel(0)="-5 V", value=0, userdata(count)="1"
-	Button t1_edge, pos={238.00, 178.00}, size={190.00, 28.00}, proc=ButtonProc_1_VP, title="VBM edge", fSize=15
-	Button t1_cutedge, pos={22.00, 178.00}, size={190.00, 28.00}, proc=ButtonProc_1_2_VP, title="Cut-off edge", fSize=15
-	Button t1_bg, pos={238.00, 224.00}, size={190.00, 28.00}, proc=ButtonProc_2_VP, title="BG(VBM)", fSize=15
-	Button t1_cutbg, pos={22.00, 224.00}, size={190.00, 28.00}, proc=ButtonProc_2_2_VP, title="BG(Cut-off)", fSize=15
-	Button t1_vbmcalc, pos={238.00, 270.00}, size={190.00, 28.00}, proc=ButtonProc_bias_VBM_VP, title="Calc VBM", fSize=15
-	Button t1_cutcalc, pos={22.00, 270.00}, size={190.00, 28.00}, proc=ButtonProc_bias_cutoff_VP, title="Calc Cut-off", fSize=15
-	SetVariable t1_vbm, pos={238.00, 304.00}, size={190.00, 20.00}, title="\\f02E\\f00\\BVBM\\M / eV:", fSize=13
+	Button t1_edge, pos={238.00, 206.00}, size={190.00, 28.00}, proc=ButtonProc_1_VP, title="VBM edge", fSize=15
+	Button t1_cutedge, pos={22.00, 206.00}, size={190.00, 28.00}, proc=ButtonProc_1_2_VP, title="Cut-off edge", fSize=15
+	Button t1_bg, pos={238.00, 252.00}, size={190.00, 28.00}, proc=ButtonProc_2_VP, title="BG(VBM)", fSize=15
+	Button t1_cutbg, pos={22.00, 252.00}, size={190.00, 28.00}, proc=ButtonProc_2_2_VP, title="BG(Cut-off)", fSize=15
+	Button t1_vbmcalc, pos={238.00, 298.00}, size={190.00, 28.00}, proc=ButtonProc_bias_VBM_VP, title="Calc VBM", fSize=15
+	Button t1_cutcalc, pos={22.00, 298.00}, size={190.00, 28.00}, proc=ButtonProc_bias_cutoff_VP, title="Calc Cut-off", fSize=15
+	SetVariable t1_vbm, pos={238.00, 332.00}, size={190.00, 20.00}, title="\\f02E\\f00\\BVBM\\M / eV:", fSize=13
 	SetVariable t1_vbm, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:UPS_sel_VBM
-	SetVariable t1_cut, pos={22.00, 304.00}, size={190.00, 20.00}, title="\\f02E\\f00\\Bcut-off\\M / eV:", fSize=13
+	SetVariable t1_cut, pos={22.00, 332.00}, size={190.00, 20.00}, title="\\f02E\\f00\\Bcut-off\\M / eV:", fSize=13
 	SetVariable t1_cut, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:UPS_sel_Ecut
-	Button t1_calc, pos={125.00, 340.00}, size={200.00, 28.00}, proc=ButtonProc_bias_IP_VP, title="Calculate IP", fSize=16
-	SetVariable t1_ip, pos={125.00, 374.00}, size={200.00, 20.00}, title="IP / eV:", fSize=13
+	Button t1_calc, pos={125.00, 368.00}, size={200.00, 28.00}, proc=ButtonProc_bias_IP_VP, title="Calculate IP", fSize=16
+	SetVariable t1_ip, pos={125.00, 402.00}, size={200.00, 20.00}, title="IP / eV:", fSize=13
 	SetVariable t1_ip, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:UPS_sel_IP
-	TitleBox t1_status, pos={22.00, 400.00}, size={406.00, 18.00}, frame=0, fSize=11, fixedSize=1, variable=root:Macro_VP:UPS_sel_status
-	Button t1_table, pos={16.00, 432.00}, size={140.00, 26.00}, proc=ButtonProc_bias_table_VP, title="Show bias table", fSize=13
-	Button t1_copy, pos={162.00, 432.00}, size={140.00, 26.00}, proc=ButtonProc_extract_VP, title="Copy values", fSize=13
-	Button t1_clear, pos={308.00, 432.00}, size={140.00, 26.00}, proc=ButtonProc_bias_clear_VP, title="Clear all values…", fSize=13
-	Button t1_extrap, pos={16.00, 466.00}, size={432.00, 30.00}, proc=ButtonProc_bias_extrap_VP, title="Plot \f02E\f00\Bcut-off\M, \f02E\f00\BVBM\M, IP vs bias → IP(0 V)", fSize=15
-	SetVariable t1_ip0, pos={16.00, 504.00}, size={210.00, 22.00}, title="IP (0 V) / eV:", fSize=14
+	TitleBox t1_status, pos={22.00, 428.00}, size={406.00, 18.00}, frame=0, fSize=11, fixedSize=1, variable=root:Macro_VP:UPS_sel_status
+	Button t1_table, pos={16.00, 460.00}, size={140.00, 26.00}, proc=ButtonProc_bias_table_VP, title="Show bias table", fSize=13
+	Button t1_copy, pos={162.00, 460.00}, size={140.00, 26.00}, proc=ButtonProc_extract_VP, title="Copy values", fSize=13
+	Button t1_clear, pos={308.00, 460.00}, size={140.00, 26.00}, proc=ButtonProc_bias_clear_VP, title="Clear all values…", fSize=13
+	Button t1_extrap, pos={16.00, 494.00}, size={432.00, 30.00}, proc=ButtonProc_bias_extrap_VP, title="Plot \f02E\f00\Bcut-off\M, \f02E\f00\BVBM\M, IP vs bias → IP(0 V)", fSize=15
+	SetVariable t1_ip0, pos={16.00, 532.00}, size={210.00, 22.00}, title="IP (0 V) / eV:", fSize=14
 	SetVariable t1_ip0, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:IP0_UPS
-	SetVariable t1_ip0err, pos={238.00, 504.00}, size={210.00, 22.00}, title="± σ / eV:", fSize=14
+	SetVariable t1_ip0err, pos={238.00, 532.00}, size={210.00, 22.00}, title="± σ / eV:", fSize=14
 	SetVariable t1_ip0err, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:IP0_UPS_sigma
-	TitleBox t1_note, pos={16.00, 534.00}, frame=0, fSize=12, title="IP = hν − (E\\Bcut-off\\M − E\\BVBM\\M), hν = 21.22 eV, both from one spectrum."
-	TitleBox t1_note2, pos={16.00, 552.00}, frame=0, fSize=12, title="1 bias: IP as is. 2 biases: line. 3 or more: linear fit with σ."
 
 	// ③ Left: LEET → vacuum level. Right: LEIPS → EA.
 	Button t2_load, pos={16.00, 36.00}, size={420.00, 30.00}, proc=ButtonProc_LEIPS_load, title="Load LEET, LEET(der), LEIPS  (+Shift: LEIPS only)", fSize=14
@@ -2298,16 +2304,16 @@ Function VP_DrawTabGuides(string win, variable tab)
 			VP_DrawArrow(win, 116, 220, 238)
 			break
 		case 1:
-			VP_DrawSplit(win, 225, 152, 158, 117, 333, 176)
-			VP_DrawLabel(win, 24, 175, "Cursor(E, F)", 0)
-			VP_DrawLabel(win, 426, 175, "Cursor(A, B)", 1)
-			VP_DrawArrow(win, 117, 208, 222)
-			VP_DrawArrow(win, 333, 208, 222)
-			VP_DrawLabel(win, 24, 221, "Cursor(G, H)", 0)
-			VP_DrawLabel(win, 426, 221, "Cursor(C, D)", 1)
-			VP_DrawArrow(win, 117, 254, 268)
-			VP_DrawArrow(win, 333, 254, 268)
-			VP_DrawJoin(win, 117, 333, 284, 338)
+			VP_DrawSplit(win, 225, 180, 186, 117, 333, 204)
+			VP_DrawLabel(win, 24, 203, "Cursor(E, F)", 0)
+			VP_DrawLabel(win, 426, 203, "Cursor(A, B)", 1)
+			VP_DrawArrow(win, 117, 236, 250)
+			VP_DrawArrow(win, 333, 236, 250)
+			VP_DrawLabel(win, 24, 249, "Cursor(G, H)", 0)
+			VP_DrawLabel(win, 426, 249, "Cursor(C, D)", 1)
+			VP_DrawArrow(win, 117, 282, 296)
+			VP_DrawArrow(win, 333, 282, 296)
+			VP_DrawJoin(win, 117, 333, 312, 366)
 			break
 		case 2:
 			SetDrawEnv/W=$win linefgc=(39321, 39321, 39321), dash=3
@@ -2369,7 +2375,7 @@ Function VP_InitBiasTable()
 			Make/D/N=0 $path
 		endif
 	endfor
-	names = "EVBM_source;Ecut_source"
+	names = "EVBM_source;Ecut_source;Graph_name"
 	for(i = 0; i < ItemsInList(names); i += 1)
 		path = "root:Macro_VP:UPS_bias:" + StringFromList(i, names)
 		if(!WaveExists($path))
@@ -2403,7 +2409,7 @@ Function VP_BiasNormalize()
 			endif
 		endif
 	endfor
-	names = "EVBM_source;Ecut_source"
+	names = "EVBM_source;Ecut_source;Graph_name"
 	for(i = 0; i < ItemsInList(names); i += 1)
 		WAVE/T text = $("root:Macro_VP:UPS_bias:" + StringFromList(i, names))
 		if(numpnts(text) != n)
@@ -2415,14 +2421,15 @@ End
 // Biases nearest to 0 V come first, matching the sub-tab order.
 Function VP_SortBiasTable()
 
-	WAVE   biasW = root:Macro_VP:UPS_bias:Bias_V
-	WAVE   vbmW  = root:Macro_VP:UPS_bias:EVBM_bias
-	WAVE   ecutW = root:Macro_VP:UPS_bias:Ecut_bias
-	WAVE   ipW   = root:Macro_VP:UPS_bias:IP_bias
-	WAVE/T vbmS  = root:Macro_VP:UPS_bias:EVBM_source
-	WAVE/T ecutS = root:Macro_VP:UPS_bias:Ecut_source
+	WAVE   biasW  = root:Macro_VP:UPS_bias:Bias_V
+	WAVE   vbmW   = root:Macro_VP:UPS_bias:EVBM_bias
+	WAVE   ecutW  = root:Macro_VP:UPS_bias:Ecut_bias
+	WAVE   ipW    = root:Macro_VP:UPS_bias:IP_bias
+	WAVE/T vbmS   = root:Macro_VP:UPS_bias:EVBM_source
+	WAVE/T ecutS  = root:Macro_VP:UPS_bias:Ecut_source
+	WAVE/T graphs = root:Macro_VP:UPS_bias:Graph_name
 	if(numpnts(biasW) > 1)
-		Sort/R biasW, biasW, vbmW, ecutW, ipW, vbmS, ecutS
+		Sort/R biasW, biasW, vbmW, ecutW, ipW, vbmS, ecutS, graphs
 	endif
 End
 
@@ -2444,18 +2451,20 @@ Function VP_BiasRow(variable bias, variable create)
 	if(!create)
 		return -1
 	endif
-	WAVE   vbmW  = root:Macro_VP:UPS_bias:EVBM_bias
-	WAVE   ecutW = root:Macro_VP:UPS_bias:Ecut_bias
-	WAVE   ipW   = root:Macro_VP:UPS_bias:IP_bias
-	WAVE/T vbmS  = root:Macro_VP:UPS_bias:EVBM_source
-	WAVE/T ecutS = root:Macro_VP:UPS_bias:Ecut_source
-	Redimension/N=(n + 1) biasW, vbmW, ecutW, ipW, vbmS, ecutS
-	biasW[n] = bias
-	vbmW[n]  = NaN
-	ecutW[n] = NaN
-	ipW[n]   = NaN
-	vbmS[n]  = ""
-	ecutS[n] = ""
+	WAVE   vbmW   = root:Macro_VP:UPS_bias:EVBM_bias
+	WAVE   ecutW  = root:Macro_VP:UPS_bias:Ecut_bias
+	WAVE   ipW    = root:Macro_VP:UPS_bias:IP_bias
+	WAVE/T vbmS   = root:Macro_VP:UPS_bias:EVBM_source
+	WAVE/T ecutS  = root:Macro_VP:UPS_bias:Ecut_source
+	WAVE/T graphs = root:Macro_VP:UPS_bias:Graph_name
+	Redimension/N=(n + 1) biasW, vbmW, ecutW, ipW, vbmS, ecutS, graphs
+	graphs[n] = ""
+	biasW[n]  = bias
+	vbmW[n]   = NaN
+	ecutW[n]  = NaN
+	ipW[n]    = NaN
+	vbmS[n]   = ""
+	ecutS[n]  = ""
 	VP_SortBiasTable()
 	return VP_BiasRow(bias, 0)
 End
@@ -2527,7 +2536,8 @@ Function VP_RemoveBias(variable bias)
 	if(numpnts(biasW) <= 1)
 		return -1
 	endif
-	DeletePoints row, 1, biasW, vbmW, ecutW, ipW, vbmS, ecutS
+	WAVE/T graphs = root:Macro_VP:UPS_bias:Graph_name
+	DeletePoints row, 1, biasW, vbmW, ecutW, ipW, vbmS, ecutS, graphs
 	VP_RefreshIP0()
 	NVAR selected = root:Macro_VP:UPS_bias_V
 	if(abs(selected - bias) < 1e-6)
@@ -2638,6 +2648,175 @@ Function VP_RefreshBiasTabs(string win)
 		VP_RefreshBiasDisplay()
 	endif
 	TabControl t1_biastabs, win=$win, value=row
+	VP_SyncBiasGraphPopup(win)
+End
+
+// ---- bias <-> spectrum graph link and live fitting on cursor moves ----
+
+// Linked graph of a bias, or "" if none or the window is gone.
+Function/S VP_BiasGraph(variable bias)
+
+	variable row = VP_BiasRow(bias, 0)
+	if(row < 0)
+		return ""
+	endif
+	WAVE/T graphs = root:Macro_VP:UPS_bias:Graph_name
+	if(WinType(graphs[row]) != 1)
+		return ""
+	endif
+	return graphs[row]
+End
+
+// Bias linked to a graph, or NaN.
+Function VP_BiasForGraph(string graph)
+
+	VP_InitBiasTable()
+	WAVE   biasW  = root:Macro_VP:UPS_bias:Bias_V
+	WAVE/T graphs = root:Macro_VP:UPS_bias:Graph_name
+	variable i
+	for(i = 0; i < numpnts(biasW); i += 1)
+		if(strlen(graph) && cmpstr(graphs[i], graph) == 0)
+			return biasW[i]
+		endif
+	endfor
+	return NaN
+End
+
+// graph = "" removes the link. A graph belongs to one bias at a time.
+Function VP_LinkBiasGraph(variable bias, string graph)
+
+	variable row = VP_BiasRow(bias, 1)
+	if(row < 0)
+		return -1
+	endif
+	WAVE/T graphs = root:Macro_VP:UPS_bias:Graph_name
+	variable i
+	for(i = 0; i < numpnts(graphs); i += 1)
+		if(i != row && strlen(graph) && cmpstr(graphs[i], graph) == 0)
+			graphs[i] = ""
+		endif
+	endfor
+	graphs[row] = graph
+	VP_UpdateLiveHooks()
+	return 0
+End
+
+// Graphs offered in the select box; the bias-dependence graphs are left out.
+Function/S VP_GraphMenuList()
+
+	string graphs = WinList("*", ";", "WIN:1")
+	graphs = RemoveFromList("VP_Ecut_vs_bias;VP_VBM_vs_bias;VP_IP_vs_bias", graphs)
+	return "(none);" + graphs
+End
+
+Function VP_SyncBiasGraphPopup(string win)
+
+	ControlInfo/W=$win t1_graph
+	if(V_flag == 0)
+		return 0
+	endif
+	NVAR/Z bias  = root:Macro_VP:UPS_bias_V
+	string graph = ""
+	if(NVAR_Exists(bias))
+		graph = VP_BiasGraph(bias)
+	endif
+	PopupMenu t1_graph, win=$win, mode=1, popvalue=SelectString(strlen(graph) > 0, "(none)", graph)
+	return 1
+End
+
+Function VP_BiasGraphPopProc(STRUCT WMPopupAction &pa) : PopupMenuControl
+
+	if(pa.eventCode != 2)
+		return 0
+	endif
+	variable bias = VP_SelectedBias()
+	if(cmpstr(pa.popStr, "(none)") == 0)
+		VP_LinkBiasGraph(bias, "")
+	else
+		VP_LinkBiasGraph(bias, pa.popStr)
+		DoWindow/F $(pa.popStr)
+	endif
+	VP_SyncBiasGraphPopup(pa.win)
+	return 0
+End
+
+// Live fitting hooks follow the toggle: on every linked graph when on, none when off.
+Function VP_UpdateLiveHooks()
+
+	NVAR/Z live   = root:Macro_VP:UPS_live_fit
+	string graphs = WinList("*", ";", "WIN:1")
+	string   graph
+	variable i
+	for(i = 0; i < ItemsInList(graphs); i += 1)
+		graph = StringFromList(i, graphs)
+		if(NVAR_Exists(live) && live && numtype(VP_BiasForGraph(graph)) == 0)
+			SetWindow $graph, hook(VP_live)=VP_LiveFitHook
+		else
+			SetWindow $graph, hook(VP_live)=$""
+		endif
+	endfor
+End
+
+Function VP_LiveFitProc(STRUCT WMCheckboxAction &cba) : CheckBoxControl
+
+	if(cba.eventCode == 2)
+		VP_UpdateLiveHooks()
+	endif
+	return 0
+End
+
+Function VP_LiveFitHook(STRUCT WMWinHookStruct &s)
+
+	if(s.eventCode == 7) // cursormoved
+		VP_LiveFit(s.winName, s.cursorName)
+	endif
+	return 0
+End
+
+// Refits the pair of the moved cursor, then recalculates that side and the IP of
+// the linked bias. Incomplete states (a missing cursor or background) are skipped.
+Function VP_LiveFit(string graph, string cursorName)
+
+	NVAR/Z live = root:Macro_VP:UPS_live_fit
+	if(!NVAR_Exists(live) || !live || cmpstr(WinName(0, 1), graph) != 0)
+		return 0
+	endif
+	variable bias  = VP_BiasForGraph(graph)
+	variable index = WhichListItem(cursorName, "A;B;C;D;E;F;G;H")
+	if(numtype(bias) || index < 0)
+		return 0
+	endif
+	variable kind   = floor(index / 2) + 1
+	variable status = 0
+	try
+		fit_UPS_base("", SelectString(mod(kind, 2) == 1, "coef_BG", "coef_edge"), kind); AbortOnRTE
+		VP_CalcBiasEdgeFor(bias, SelectNumber(kind <= 2, 2, 1), 1); AbortOnRTE
+		status = 1
+	catch
+		variable error = GetRTError(1)
+	endtry
+	VP_LabelBiasIP(graph, bias)
+	if(numtype(VP_BiasForGraph(graph)) == 0)
+		variable/G root:Macro_VP:UPS_bias_V = bias
+		VP_RefreshBiasDisplay()
+		VP_RefreshAnalysisPanels()
+	endif
+	return status
+End
+
+// Bias tabs of every open analysis panel follow the selected bias.
+Function VP_RefreshAnalysisPanels()
+
+	string panels = WinList("*", ";", "WIN:64")
+	string   panel
+	variable i
+	for(i = 0; i < ItemsInList(panels); i += 1)
+		panel = StringFromList(i, panels)
+		ControlInfo/W=$panel t1_biastabs
+		if(V_flag != 0)
+			VP_RefreshBiasTabs(panel)
+		endif
+	endfor
 End
 
 Function VP_BiasTabProc(STRUCT WMTabControlAction &tca) : TabControl
@@ -2646,6 +2825,11 @@ Function VP_BiasTabProc(STRUCT WMTabControlAction &tca) : TabControl
 		WAVE biasW = root:Macro_VP:UPS_bias:Bias_V
 		if(tca.tab < numpnts(biasW))
 			VP_SelectBias(biasW[tca.tab])
+			string graph = VP_BiasGraph(biasW[tca.tab])
+			if(strlen(graph))
+				DoWindow/F $graph
+			endif
+			VP_SyncBiasGraphPopup(tca.win)
 		endif
 	endif
 	return 0
@@ -2876,7 +3060,7 @@ Function VP_ShowBiasTable()
 		return 0
 	endif
 	DFREF folder = root:Macro_VP:UPS_bias
-	Edit/N=VP_bias_table/W=(5, 53, 610, 253) folder:Bias_V, folder:EVBM_bias, folder:Ecut_bias, folder:IP_bias, folder:EVBM_source, folder:Ecut_source as "UPS bias table"
+	Edit/N=VP_bias_table/W=(5, 53, 610, 253) folder:Bias_V, folder:EVBM_bias, folder:Ecut_bias, folder:IP_bias, folder:EVBM_source, folder:Ecut_source, folder:Graph_name as "UPS bias table"
 End
 
 // Tab ①: the 0 V VBM is kept apart from the VBM of biased spectra.
@@ -2903,11 +3087,39 @@ End
 // Tab ②: kind 1 = Calc VBM, kind 2 = Calc Cut-off, stored in the selected bias tab.
 Function VP_CalcBiasEdge(variable kind)
 
-	variable bias = VP_SelectedBias()
-	calc_VBM_or_Ecutoff_or_EA(kind)
+	VP_CalcBiasEdgeFor(VP_SelectedBias(), kind, 0)
+End
+
+// The top graph is linked to the bias when the bias has no graph yet.
+Function VP_CalcBiasEdgeFor(variable bias, variable kind, variable quiet)
+
+	calc_VBM_or_Ecutoff_or_EA(kind, quiet = quiet)
 	NVAR value  = $("root:Macro_VP:" + SelectString(kind == 1, "Ecutoff_UPS", "VBM_UPS"))
 	SVAR source = $("root:Macro_VP:" + SelectString(kind == 1, "VP_Ecut_source", "VP_VBM_source"))
 	VP_SetBiasEdge(bias, kind, value, source)
+	if(strlen(VP_BiasGraph(bias)) == 0 && strlen(WinName(0, 1)))
+		VP_LinkBiasGraph(bias, WinName(0, 1))
+	endif
+End
+
+// E_VBM, E_cut-off, IP and V_bias labels on a spectrum graph, as calc_IP_VP draws them.
+Function VP_LabelBiasIP(string graph, variable bias)
+
+	variable row = VP_BiasRow(bias, 0)
+	if(row < 0 || WinType(graph) != 1)
+		return -1
+	endif
+	WAVE vbmW  = root:Macro_VP:UPS_bias:EVBM_bias
+	WAVE ecutW = root:Macro_VP:UPS_bias:Ecut_bias
+	WAVE ipW   = root:Macro_VP:UPS_bias:IP_bias
+	if(numtype(ipW[row]))
+		return -1
+	endif
+	TextBox/W=$graph/C/N=label_VBM/F=0/A=RC/X=4.0/Y=40.00/B=1 "\\f02E\\f00\\BVBM\\M = " + num2str(vbmW[row]) + " eV"
+	TextBox/W=$graph/C/N=label_Ecutoff/F=0/A=RC/X=4.0/Y=29/B=1 "\\f02E\\f00\\Bcut-off\\M = " + num2str(ecutW[row]) + " eV"
+	TextBox/W=$graph/C/N=label_IP/F=0/A=RC/X=4.0/Y=18.5/B=1 "IP = " + num2str(ipW[row]) + " eV"
+	TextBox/W=$graph/C/N=label_bias/F=0/A=RC/X=4.0/Y=8/B=1 "\\f02V\\f00\\Bbias\\M = " + num2str(bias) + " V"
+	return 0
 End
 
 // Tab ②: IP of the selected bias, labelled on the top graph as calc_IP_VP does.
@@ -2933,10 +3145,7 @@ Function VP_CalcBiasIP()
 	variable/G root:Macro_VP:VP_IP_valid = 1
 	printf "IP(%g V) = hν − (Ecutoff − EVBM) = %.2f − (%.4f − %.4f) = %.4f eV\r", bias, VP_UPS_hv, ecutW[row], vbmW[row], ipW[row]
 	if(strlen(WinName(0, 1)))
-		TextBox/C/N=label_VBM/F=0/A=RC/X=4.0/Y=40.00/B=1 "\\f02E\\f00\\BVBM\\M = " + num2str(vbmW[row]) + " eV"
-		TextBox/C/N=label_Ecutoff/F=0/A=RC/X=4.0/Y=29/B=1 "\\f02E\\f00\\Bcut-off\\M = " + num2str(ecutW[row]) + " eV"
-		TextBox/C/N=label_IP/F=0/A=RC/X=4.0/Y=18.5/B=1 "IP = " + num2str(ipW[row]) + " eV"
-		TextBox/C/N=label_bias/F=0/A=RC/X=4.0/Y=8/B=1 "\\f02V\\f00\\Bbias\\M = " + num2str(bias) + " V"
+		VP_LabelBiasIP(WinName(0, 1), bias)
 	endif
 	VP_RefreshBiasDisplay()
 	return 0
@@ -3375,6 +3584,10 @@ Function VP_InitAnalysis()
 	NVAR/Z newBias = root:Macro_VP:UPS_new_bias
 	if(!NVAR_Exists(newBias))
 		variable/G root:Macro_VP:UPS_new_bias = NaN
+	endif
+	NVAR/Z live = root:Macro_VP:UPS_live_fit
+	if(!NVAR_Exists(live))
+		variable/G root:Macro_VP:UPS_live_fit = 0
 	endif
 	VP_InitBiasTable()
 	// Creates the selected-bias globals the panel controls are bound to.
