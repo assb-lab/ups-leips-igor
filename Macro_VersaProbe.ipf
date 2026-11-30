@@ -1255,7 +1255,7 @@ Function graph_style_LEET_LEETder_LEIPS()
 
 	graph_style_LEET_VP()
 	ModifyGraph rgb[0]=(2, 39321, 1), rgb[1]=(1, 16019, 65535), rgb[2]=(65535, 0, 0)
-	ModifyGraph expand=2
+	ModifyGraph expand=1
 	Label right, "\\Z16\\f01\n Intensity / a.u. "
 	ModifyGraph margin(right)=60
 	TextBox/C/N=text_LEIPS/F=0/A=LC/X=80.00/Y=41.00 "\\K(65535,0,0)LEIPS"
