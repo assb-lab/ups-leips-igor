@@ -2914,7 +2914,9 @@ Function VP_TabGraphPopProc(STRUCT WMPopupAction &pa) : PopupMenuControl
 	if(pa.eventCode != 2)
 		return 0
 	endif
-	variable tab = str2num(pa.ctrlName[1])
+	// A structure string member cannot be indexed directly; copy it first.
+	string   control = pa.ctrlName
+	variable tab     = str2num(control[1])
 	if(cmpstr(pa.popStr, "(none)") == 0)
 		VP_LinkTabGraph(tab, "")
 	else

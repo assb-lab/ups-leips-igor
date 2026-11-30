@@ -47,6 +47,16 @@ class PanelTitleLimitTests(unittest.TestCase):
             with self.subTest(line=number):
                 self.assertLessEqual(line.count("userdata("), 1, line.strip())
 
+    def test_no_indexing_of_structure_members(self):
+        # Igor reports "Expected string expression" for e.g. pa.ctrlName[1].
+        pattern = re.compile(r"\b[A-Za-z_]\w*\.[A-Za-z_]\w*\[")
+        for number, line in enumerate(SOURCE.read_text(encoding="utf-8").splitlines(), 1):
+            code = line.split("//", 1)[0]
+            if '"' in code:
+                code = re.sub(r'"(?:[^"\\]|\\.)*"', '""', code)
+            with self.subTest(line=number):
+                self.assertIsNone(pattern.search(code), line.strip())
+
     def test_escape_counting(self):
         self.assertEqual(igor_bytes(r"a\rb"), 3)
         self.assertEqual(igor_bytes(r"E\\Bg\\M"), 6)
