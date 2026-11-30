@@ -276,8 +276,21 @@ Function VPT_PanelSettings()
 	VPT_Assert(cmpstr(GetUserData("VPT_AnalysisPanel", "t1_biastabs", "count"), "3") == 0 && strsearch(S_recreation, "-3 V", 0) < 0, "removed bias tab disappears")
 	ControlInfo/W=VPT_AnalysisPanel t1_graph
 	VPT_Assert(V_flag == 3 && V_disable == 0, "spectrum graph select box shown in the bias tab")
+	ControlInfo/W=VPT_AnalysisPanel vp_live
+	VPT_Assert(V_flag == 2 && V_disable == 0, "live fit toggle shown below the tabs")
 	ControlInfo/W=VPT_AnalysisPanel t1_live
-	VPT_Assert(V_flag == 2 && V_disable == 0, "live fit toggle shown in the bias tab")
+	VPT_Assert(V_flag == 0, "no separate live fit toggle in the bias tab")
+	ControlInfo/W=VPT_AnalysisPanel t0_graph
+	VPT_Assert(V_flag == 3 && V_disable == 1, "VB graph select box belongs to tab ①")
+	ControlInfo/W=VPT_AnalysisPanel t2_graph
+	VPT_Assert(V_flag == 3, "LEIPS graph select box exists")
+	ControlInfo/W=VPT_AnalysisPanel t4_graph
+	VPT_Assert(V_flag == 3, "REELS graph select box exists")
+	VPT_AssertBelow("t0_load", "t0_graph", "VB graph select box below Load")
+	VPT_AssertBelow("t0_graph", "t0_cursor", "VB graph select box above Put cursors")
+	VPT_AssertBelow("t2_convert", "t2_graph", "LEIPS graph select box below Convert")
+	VPT_AssertBelow("t2_graph", "t2_cursor", "LEIPS graph select box above Put cursors")
+	VPT_AssertBelow("t4_style", "t4_graph", "REELS graph select box below the E_loss axis")
 	ControlInfo/W=VPT_AnalysisPanel t1_note
 	VPT_Assert(V_flag == 0, "formula notes removed")
 	ControlInfo/W=VPT_AnalysisPanel t1_edge
@@ -742,6 +755,20 @@ Function VPT_UPSLEIPSGraph()
 	auto = 1
 	variable/G root:Macro_VP:VP_VBM0_valid = 0
 	VP_ClearBiasValues()
+	// With both graphs linked, the click order no longer matters.
+	VP_LinkTabGraph(0, "VPT_VBGraph")
+	VP_LinkTabGraph(2, "VPT_LEIPSGraph")
+	SVAR step1 = root:Macro_VP:UL_step1
+	VPT_Assert(strsearch(step1, "VPT_VBGraph", 0) >= 0, "step ① shows the linked VB graph")
+	DoWindow/F VPT_VBGraph
+	draw_UPSLEIPS_graph()
+	string linkedGraph = VP_CurrentUPSLEIPSGraph()
+	WAVE   upsWave     = TraceNameToWaveRef(linkedGraph, GetUserData(linkedGraph, "", "VP_upsTrace"))
+	VPT_Assert(cmpstr(linkedGraph, graph) != 0 && WaveRefsEqual(upsWave, ulVBY), "linked graphs used regardless of the click order")
+	DoWindow/K $linkedGraph
+	VP_LinkTabGraph(0, "")
+	VP_LinkTabGraph(2, "")
+	VPT_Assert(strsearch(step1, "Click", 0) >= 0, "steps ask for clicks again without links")
 	DoWindow/K $graph
 	DoWindow/K VPT_LEIPSGraph
 	DoWindow/K VPT_VBGraph
@@ -787,7 +814,8 @@ Function VPT_LiveFit()
 	Cursor/P F, liveY, 8
 	Cursor/P G, liveY, 9
 	Cursor/P H, liveY, 11
-	NVAR live = root:Macro_VP:UPS_live_fit
+	NVAR       live                       = root:Macro_VP:UPS_live_fit
+	variable/G root:Macro_VP:VP_panel_tab = 1
 	live = 0
 	VPT_Assert(VP_LiveFit("VPT_LiveGraph", "A") == 0, "live fit off does nothing")
 	live = 1
@@ -807,6 +835,7 @@ Function VPT_LiveFit()
 	NVAR selected = root:Macro_VP:UPS_bias_V
 	VPT_Assert(selected == -7, "live fit selects the linked bias")
 	VPT_Assert(strsearch(AnnotationInfo("VPT_LiveGraph", "label_IP"), "IP = ", 0) >= 0, "IP label drawn on the spectrum graph")
+	VPT_LiveFitOtherTabs()
 	live = 0
 	VP_UpdateLiveHooks()
 	GetWindow VPT_LiveGraph, hook(VP_live)
@@ -814,4 +843,51 @@ Function VPT_LiveFit()
 	DoWindow/K VPT_LiveGraph
 	VPT_Assert(strlen(VP_BiasGraph(-7)) == 0, "a closed graph is no longer linked")
 	VP_ClearBiasValues()
+End
+
+// The same toggle drives ① VB, ③ LEIPS and REELS through each tab's linked graph.
+Function VPT_LiveFitOtherTabs()
+
+	NVAR vbm0 = root:Macro_VP:VBM_0V
+	NVAR ea   = root:Macro_VP:EA_LEIPS
+	NVAR eg   = root:Macro_VP:Eg_REELS
+	VP_LinkTabGraph(0, "")
+	VP_LinkTabGraph(2, "")
+	VP_LinkTabGraph(4, "")
+	VPT_Assert(strlen(VP_LinkedGraphForControl("t0_edge")) == 0, "no link: fit buttons keep using the top graph")
+	VP_LinkTabGraph(0, "VPT_LiveGraph")
+	VPT_Assert(cmpstr(VP_LinkedGraphForControl("t0_edge"), "VPT_LiveGraph") == 0, "tab ① fit button targets its linked graph")
+	VPT_Assert(strlen(VP_LinkedGraphForControl("button0")) == 0 && strlen(VP_LinkedGraphForControl("t2_fit")) == 0, "old panel controls and the LEET column keep the top graph")
+	VPT_Assert(cmpstr(VP_LinkedGraphForControl("t1_calc"), VP_BiasGraph(-7)) == 0, "tab ② buttons target the graph of the selected bias")
+	VP_LinkTabGraph(0, "")
+	variable/G root:Macro_VP:VP_panel_tab = 0
+	VPT_Assert(VP_LiveFit("VPT_LiveGraph", "C") == 1 && abs(vbm0 + 1) < 1e-8, "VB tab: live fit gives the 0 V VBM")
+	VPT_Assert(cmpstr(VP_TabGraph(0), "VPT_LiveGraph") == 0, "first successful live fit links the VB graph")
+	WAVE liveX, liveY
+	Duplicate/O liveX, otherX
+	Duplicate/O liveY, otherY
+	Display/N=VPT_OtherGraph otherY vs otherX
+	Cursor/P A, otherY, 0
+	Cursor/P B, otherY, 2
+	Cursor/P C, otherY, 3
+	Cursor/P D, otherY, 5
+	VPT_Assert(VP_LiveFit("VPT_OtherGraph", "C") == 0, "VB tab ignores graphs other than its linked graph")
+	variable/G root:Macro_VP:VP_panel_tab = 2
+	VP_LinkTabGraph(2, "VPT_OtherGraph")
+	VPT_Assert(VP_LiveFit("VPT_OtherGraph", "A") == 0, "LEIPS CBM edge alone is skipped quietly")
+	VPT_Assert(VP_LiveFit("VPT_OtherGraph", "C") == 1 && abs(ea + 1) < 1e-8, "LEIPS tab: live fit gives EA")
+	variable/G root:Macro_VP:VP_panel_tab = 4
+	VP_LinkTabGraph(4, "VPT_OtherGraph")
+	VPT_Assert(VP_LiveFit("VPT_OtherGraph", "C") == 1 && abs(eg - 1001) < 1e-8, "REELS tab: live fit gives the band gap")
+	WAVE/Z reelsCurve = otherY_BG_fit_REELS
+	VPT_Assert(WaveExists(reelsCurve), "REELS live fit uses the REELS curve names")
+	variable/G root:Macro_VP:VP_panel_tab = 3
+	VPT_Assert(VP_LiveFit("VPT_OtherGraph", "C") == 0, "UPS-LEIPS tab does not fit")
+	DoWindow/K VPT_OtherGraph
+	VPT_Assert(strlen(VP_TabGraph(2)) == 0, "closed LEIPS graph is no longer linked")
+	VP_LinkTabGraph(0, "")
+	variable/G root:Macro_VP:VP_VBM0_valid = 0
+	variable/G root:Macro_VP:VP_EA_valid   = 0
+	variable/G root:Macro_VP:VP_panel_tab  = 1
+	DoWindow/F VPT_LiveGraph
 End

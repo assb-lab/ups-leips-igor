@@ -637,6 +637,7 @@ End
 
 Function ButtonProc_REELS_BG_VP(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	VP_FitBackground("")
 End
 
@@ -649,11 +650,13 @@ End
 
 Function ButtonProc_REELS_edge_VP(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	fit_UPS_base("", "coef_edge", 1, label = "REELS")
 End
 
 Function ButtonProc_REELS_bg_label_VP(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	VP_FitBackground("REELS")
 End
 
@@ -713,7 +716,9 @@ Function calc_VBM_or_Ecutoff_or_EA(variable typ, [variable quiet])
 
 			break
 		case 3:
-			print "EA= " + label_VBM
+			if(ParamIsDefault(quiet) || !quiet)
+				print "EA= " + label_VBM
+			endif
 			label_VBM = "EA = " + label_VBM
 			TextBox/C/N=label_EA/F=0/A=LC/X=4.00/Y=28.00/B=1 label_VBM
 			variable/G data_folder:$(NameOfWave(source) + "_EA") = x
@@ -735,7 +740,9 @@ Function calc_VBM_or_Ecutoff_or_EA(variable typ, [variable quiet])
 
 			label_VBM = num2str(x) + " eV"
 
-			print "Eg= " + label_VBM
+			if(ParamIsDefault(quiet) || !quiet)
+				print "Eg= " + label_VBM
+			endif
 			label_VBM = "\\f02E\\f00\\Bg\\M = " + label_VBM
 			TextBox/C/N=label_REELS/F=0/A=LC/X=4.00/Y=28.00/B=1 label_VBM
 			variable/G data_folder:$(NameOfWave(source) + "_EA") = x
@@ -787,21 +794,25 @@ End
 
 Function ButtonProc_1_VP(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	fit_UPS_base(NameOfWave(WaveRefIndexed("", 0, 1)) + "_edge_fit_VBM", "coef_edge", 1)
 End
 
 Function ButtonProc_1_2_VP(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	fit_UPS_base(NameOfWave(WaveRefIndexed("", 0, 1)) + "_edge_fit_Ecut", "coef_edge", 3)
 End
 
 Function ButtonProc_2_VP(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	fit_UPS_base(NameOfWave(WaveRefIndexed("", 0, 1)) + "_BG_fit_VBM", "coef_BG", 2)
 End
 
 Function ButtonProc_2_2_VP(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	fit_UPS_base(NameOfWave(WaveRefIndexed("", 0, 1)) + "_BG_fit_Ecut", "coef_BG", 4)
 End
 
@@ -822,21 +833,21 @@ Window UPS_analysis() : Panel
 
 	// ① UPS valence band measured at 0 V: Edge → BG → Calc
 	Button t0_load, pos={16.00, 36.00}, size={200.00, 30.00}, proc=ButtonProc_load_once_VP, title="Load UPS spectrum (*.csv)", fSize=14
-	Button t0_cursor, pos={16.00, 84.00}, size={200.00, 26.00}, proc=ButtonProc_for_VB_fitting_VP, title="Put cursors A–D", fSize=14
-	Button t0_edge, pos={16.00, 132.00}, size={200.00, 32.00}, proc=ButtonProc_1_VP, title="VBM edge", fSize=15
-	Button t0_bg, pos={16.00, 186.00}, size={200.00, 32.00}, proc=ButtonProc_2_VP, title="BG(VBM)", fSize=15
-	Button t0_calc, pos={16.00, 240.00}, size={200.00, 32.00}, proc=ButtonProc_VBM0_VP, title="Calc VBM", fSize=16
-	SetVariable t0_vbm, pos={16.00, 282.00}, size={200.00, 22.00}, title="\\f02E\\f00\\BVBM\\M (0 V) / eV:", fSize=13
+	PopupMenu t0_graph, pos={16.00, 84.00}, size={420.00, 20.00}, proc=VP_TabGraphPopProc, fSize=12, title="VB graph:"
+	PopupMenu t0_graph, mode=1, popvalue="(none)", value=#"VP_GraphMenuList()"
+	Button t0_cursor, pos={16.00, 112.00}, size={200.00, 26.00}, proc=ButtonProc_for_VB_fitting_VP, title="Put cursors A–D", fSize=14
+	Button t0_edge, pos={16.00, 160.00}, size={200.00, 32.00}, proc=ButtonProc_1_VP, title="VBM edge", fSize=15
+	Button t0_bg, pos={16.00, 214.00}, size={200.00, 32.00}, proc=ButtonProc_2_VP, title="BG(VBM)", fSize=15
+	Button t0_calc, pos={16.00, 268.00}, size={200.00, 32.00}, proc=ButtonProc_VBM0_VP, title="Calc VBM", fSize=16
+	SetVariable t0_vbm, pos={16.00, 310.00}, size={200.00, 22.00}, title="\\f02E\\f00\\BVBM\\M (0 V) / eV:", fSize=13
 	SetVariable t0_vbm, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:VBM_0V
-	Button t0_copy, pos={16.00, 314.00}, size={200.00, 26.00}, proc=ButtonProc_extract_VP, title="Copy values to clipboard", fSize=13
-	TitleBox t0_note, pos={236.00, 84.00}, size={200.00, 60.00}, frame=0, fSize=12, fixedSize=1, title="Measure without bias. This VBM\r(E\\BF\\M − E\\BVBM\\M) is used for the\rUPS–LEIPS graph (tab ④)."
+	Button t0_copy, pos={16.00, 342.00}, size={200.00, 26.00}, proc=ButtonProc_extract_VP, title="Copy values to clipboard", fSize=13
+	TitleBox t0_note, pos={236.00, 112.00}, size={200.00, 60.00}, frame=0, fSize=12, fixedSize=1, title="Measure without bias. This VBM\r(E\\BF\\M − E\\BVBM\\M) is used for the\rUPS–LEIPS graph (tab ④)."
 
 	// ② UPS with applied bias. One sub-tab per bias keeps its own VBM, cut-off and IP.
 	Button t1_load, pos={16.00, 34.00}, size={432.00, 28.00}, proc=ButtonProc_3_VP, title="Load UPS spectra (*.csv)", fSize=14
-	PopupMenu t1_graph, pos={22.00, 126.00}, size={250.00, 20.00}, proc=VP_BiasGraphPopProc, title="Spectrum graph:", fSize=12
+	PopupMenu t1_graph, pos={22.00, 126.00}, size={406.00, 20.00}, proc=VP_BiasGraphPopProc, title="Spectrum graph:", fSize=12
 	PopupMenu t1_graph, mode=1, popvalue="(none)", value=#"VP_GraphMenuList()"
-	CheckBox t1_live, pos={290.00, 128.00}, size={150.00, 16.00}, proc=VP_LiveFitProc, title="Live fit on cursor move", fSize=12
-	CheckBox t1_live, variable=root:Macro_VP:UPS_live_fit
 	Button t1_cursor, pos={125.00, 156.00}, size={200.00, 24.00}, proc=ButtonProc_for_IP_fitting_VP, title="Put cursors A–H", fSize=14
 	SetVariable t1_newbias, pos={16.00, 70.00}, size={170.00, 22.00}, title="New bias / V:", fSize=13
 	SetVariable t1_newbias, limits={-Inf, Inf, 1}, value=root:Macro_VP:UPS_new_bias
@@ -883,11 +894,13 @@ Window UPS_analysis() : Panel
 	SetVariable t2_order, pos={236.00, 98.00}, size={200.00, 22.00}, title="Order of LEIPS trace:", fSize=13
 	SetVariable t2_order, value=root:Macro_VP:No_of_LEIPS_wave
 	Button t2_convert, pos={236.00, 126.00}, size={200.00, 30.00}, proc=ButtonProc_convert_Evac_VP, title="Convert \\f02V\\f00\\Bbias\\M → \\f02E\\f00\\Bvac.\\M", fSize=14
-	Button t2_cursor, pos={236.00, 174.00}, size={200.00, 24.00}, proc=ButtonProc_for_LEIPS_fitting, title="Put cursors A–D", fSize=13
-	Button t2_cbm, pos={236.00, 220.00}, size={200.00, 30.00}, proc=ButtonProc_1_VP, title="CBM edge", fSize=15
-	Button t2_bg, pos={236.00, 270.00}, size={200.00, 30.00}, proc=ButtonProc_REELS_BG_VP, title="BG(LEIPS)", fSize=15
-	Button t2_calc, pos={236.00, 320.00}, size={200.00, 30.00}, proc=ButtonProc_calcEA_VP, title="Calculate EA", fSize=16
-	SetVariable t2_ea, pos={236.00, 358.00}, size={200.00, 22.00}, title="EA (eV):", fSize=14
+	PopupMenu t2_graph, pos={236.00, 172.00}, size={200.00, 20.00}, proc=VP_TabGraphPopProc, fSize=12, title="Graph:"
+	PopupMenu t2_graph, mode=1, popvalue="(none)", value=#"VP_GraphMenuList()"
+	Button t2_cursor, pos={236.00, 210.00}, size={200.00, 24.00}, proc=ButtonProc_for_LEIPS_fitting, title="Put cursors A–D", fSize=13
+	Button t2_cbm, pos={236.00, 254.00}, size={200.00, 30.00}, proc=ButtonProc_1_VP, title="CBM edge", fSize=15
+	Button t2_bg, pos={236.00, 304.00}, size={200.00, 30.00}, proc=ButtonProc_REELS_BG_VP, title="BG(LEIPS)", fSize=15
+	Button t2_calc, pos={236.00, 354.00}, size={200.00, 30.00}, proc=ButtonProc_calcEA_VP, title="Calculate EA", fSize=16
+	SetVariable t2_ea, pos={236.00, 392.00}, size={200.00, 22.00}, title="EA (eV):", fSize=14
 	SetVariable t2_ea, format="%.3f", limits={-Inf, Inf, 0}, value=root:Macro_VP:EA_LEIPS
 
 	// ④ Combined UPS-LEIPS energy diagram; fields and adjustments update the graph live.
@@ -900,8 +913,8 @@ Window UPS_analysis() : Panel
 	SetVariable t3_ip, limits={-Inf, Inf, 0.01}, value=root:Macro_VP:IP_UPSLEIPS
 	SetVariable t3_ea, pos={16.00, 140.00}, size={250.00, 22.00}, proc=VP_UPSLEIPSParamProc, title="EA (eV):", fSize=14
 	SetVariable t3_ea, limits={-Inf, Inf, 0.01}, value=root:Macro_VP:EA_UPSLEIPS
-	TitleBox t3_step1, pos={16.00, 172.00}, frame=0, fSize=16, title="① Click the VB graph"
-	TitleBox t3_step2, pos={16.00, 198.00}, frame=0, fSize=16, title="② Click the LEIPS vs. \\f02E\\f00\\Bvac.\\M graph"
+	TitleBox t3_step1, pos={16.00, 172.00}, size={420.00, 22.00}, frame=0, fSize=16, fixedSize=1, variable=root:Macro_VP:UL_step1
+	TitleBox t3_step2, pos={16.00, 198.00}, size={420.00, 22.00}, frame=0, fSize=16, fixedSize=1, variable=root:Macro_VP:UL_step2
 	Button t3_create, pos={16.00, 228.00}, size={260.00, 30.00}, proc=ButtonProc_create_UPSLEIPS_VP, title="③ Create UPS-LEIPS graph", fSize=15
 	TitleBox t3_head, pos={16.00, 270.00}, frame=0, fSize=14, title="\\f01Adjust the UPS–LEIPS graph"
 	TitleBox t3_target, pos={16.00, 292.00}, size={290.00, 18.00}, frame=0, fSize=12, fixedSize=1, variable=root:Macro_VP:UPSLEIPS_status
@@ -937,16 +950,20 @@ Window UPS_analysis() : Panel
 	// REELS: ① Load → ② E_loss axis → ③ Onset → ④ BG → ⑤ Band gap
 	Button t4_load, pos={16.00, 36.00}, size={200.00, 28.00}, proc=ButtonProc_3_VP, title="① Load (*.csv)", fSize=14
 	Button t4_style, pos={16.00, 82.00}, size={200.00, 28.00}, proc=ButtonProc_for_REELS_style, title="② E\\Bloss\\M axis (+Shift: KE)", fSize=14
-	Button t4_cursor, pos={16.00, 128.00}, size={200.00, 24.00}, proc=ButtonProc_forREELS_cursor, title="Put cursors A–D", fSize=13
-	Button t4_edge, pos={16.00, 172.00}, size={200.00, 28.00}, proc=ButtonProc_REELS_edge_VP, title="③ Onset edge", fSize=14
-	Button t4_bg, pos={16.00, 220.00}, size={200.00, 28.00}, proc=ButtonProc_REELS_bg_label_VP, title="④ BG (+Shift: flat)", fSize=14
-	Button t4_calc, pos={16.00, 266.00}, size={200.00, 28.00}, proc=ButtonProc_for_REELS_fitting, title="⑤ Band gap", fSize=15
-	SetVariable t4_eg, pos={16.00, 302.00}, size={200.00, 22.00}, title="\\f02E\\f00\\Bg\\M (eV):", fSize=14
+	PopupMenu t4_graph, pos={16.00, 128.00}, size={420.00, 20.00}, proc=VP_TabGraphPopProc, fSize=12, title="REELS graph:"
+	PopupMenu t4_graph, mode=1, popvalue="(none)", value=#"VP_GraphMenuList()"
+	Button t4_cursor, pos={16.00, 156.00}, size={200.00, 24.00}, proc=ButtonProc_forREELS_cursor, title="Put cursors A–D", fSize=13
+	Button t4_edge, pos={16.00, 200.00}, size={200.00, 28.00}, proc=ButtonProc_REELS_edge_VP, title="③ Onset edge", fSize=14
+	Button t4_bg, pos={16.00, 248.00}, size={200.00, 28.00}, proc=ButtonProc_REELS_bg_label_VP, title="④ BG (+Shift: flat)", fSize=14
+	Button t4_calc, pos={16.00, 294.00}, size={200.00, 28.00}, proc=ButtonProc_for_REELS_fitting, title="⑤ Band gap", fSize=15
+	SetVariable t4_eg, pos={16.00, 330.00}, size={200.00, 22.00}, title="\\f02E\\f00\\Bg\\M (eV):", fSize=14
 	SetVariable t4_eg, format="%.3f", limits={-Inf, Inf, 0}, value=root:Macro_VP:Eg_REELS
 
 	// Always visible: sample name and graph helpers for the top graph
-	SetVariable setvar_sample_name_UPS_analysis_VP, pos={10.00, 586.00}, size={440.00, 20.00}, proc=SetVarProc_UPS_analysis_VP, title="Sample name:"
+	SetVariable setvar_sample_name_UPS_analysis_VP, pos={10.00, 586.00}, size={280.00, 20.00}, proc=SetVarProc_UPS_analysis_VP, title="Sample name:"
 	SetVariable setvar_sample_name_UPS_analysis_VP, fSize=12, limits={-Inf, Inf, 0}, value=root:Macro_VP:UPS_analysis:sample_name
+	CheckBox vp_live, pos={300.00, 588.00}, size={150.00, 16.00}, proc=VP_LiveFitProc, title="Live fit on cursor move", fSize=12
+	CheckBox vp_live, variable=root:Macro_VP:UPS_live_fit
 	Button button4, pos={10.00, 612.00}, size={240.00, 26.00}, proc=ButtonProc_4_VP, title="Graph style (+Shift: hide Y axis)", fSize=13
 	Button button6, pos={256.00, 612.00}, size={94.00, 26.00}, proc=ButtonProc_6_VP, title="X exp (1%)", fSize=13
 	Button button5, pos={356.00, 612.00}, size={94.00, 26.00}, proc=ButtonProc_5_VP, title="Y exp (1%)", fSize=13
@@ -1023,6 +1040,7 @@ End
 
 Function ButtonProc_extract_VP(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	extract_values_VP()
 End
 
@@ -1364,7 +1382,9 @@ End
 
 Function ButtonProc_calcEA_VP(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	calc_VBM_or_Ecutoff_or_EA(3)
+	VP_LinkTopGraphIfNone(2)
 End
 
 // ============================================================
@@ -1382,10 +1402,15 @@ Function draw_UPSLEIPS_graph()
 	NVAR     IP_UPSLEIPS            = root:Macro_VP:IP_UPSLEIPS
 	variable value_of_shift         = EF_minus_EVBM_UPSLEIPS - IP_UPSLEIPS
 
-	string name_of_graph_LEIPS = stringfromlist(0, winlist("*", ";", "win:1"))
-	string name_of_graph_VB    = stringfromlist(1, winlist("*", ";", "win:1"))
+	// Graphs linked in tabs ① and ③; without both links, the last two clicked graphs.
+	string name_of_graph_LEIPS = VP_TabGraph(2)
+	string name_of_graph_VB    = VP_TabGraph(0)
 	if(strlen(name_of_graph_LEIPS) == 0 || strlen(name_of_graph_VB) == 0)
-		Abort "Click the VB graph, then the LEIPS vs. Evac graph, before creating the UPS-LEIPS graph."
+		name_of_graph_LEIPS = stringfromlist(0, winlist("*", ";", "win:1"))
+		name_of_graph_VB    = stringfromlist(1, winlist("*", ";", "win:1"))
+	endif
+	if(strlen(name_of_graph_LEIPS) == 0 || strlen(name_of_graph_VB) == 0)
+		Abort "Link the VB graph (tab ①) and the LEIPS graph (tab ③), or click the VB graph and then the LEIPS vs. Evac graph."
 	endif
 	print name_of_graph_LEIPS; print name_of_graph_VB
 
@@ -2109,17 +2134,23 @@ End
 
 Function ButtonProc_for_VB_fitting_VP(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	put_cursor_for_VB_fitting()
+	VP_UpdateLiveHooks()
 End
 
 Function ButtonProc_for_IP_fitting_VP(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	put_cursor_for_IP_fitting()
+	VP_UpdateLiveHooks()
 End
 
 Function ButtonProc_for_LEIPS_fitting(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	put_cursor_for_LEIPS_fitting()
+	VP_UpdateLiveHooks()
 End
 
 Function ButtonProc_for_REELS_style(string ctrlName) : ButtonControl
@@ -2131,6 +2162,8 @@ Function ButtonProc_for_REELS_style(string ctrlName) : ButtonControl
 	else
 		change_Ek_to_Eloss_REELS()
 	endif
+	// The graph just styled or created is the REELS graph.
+	VP_LinkTabGraph(4, WinName(0, 1))
 End
 
 Function graph_style_REELS()
@@ -2142,7 +2175,9 @@ End
 
 Function ButtonProc_for_REELS_fitting(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	calc_VBM_or_Ecutoff_or_EA(4)
+	VP_LinkTopGraphIfNone(4)
 End
 
 Function change_Ek_to_Eloss_REELS()
@@ -2210,11 +2245,15 @@ Function ButtonProc_convert_Evac_VP(string ctrlName) : ButtonControl
 	NVAR order_of_waves = root:Macro_VP:No_of_LEIPS_wave
 	convert_Vbias_to_Evac_and_draw_graph(order_of_waves)
 	put_cursor_for_LEIPS_fitting()
+	// The new LEIPS vs E_vac graph is the LEIPS graph.
+	VP_LinkTabGraph(2, WinName(0, 1))
 End
 
 Function ButtonProc_forREELS_cursor(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	put_cursor_for_REELS_fitting()
+	VP_UpdateLiveHooks()
 End
 
 // ============================================================
@@ -2225,6 +2264,17 @@ Function VP_TabProc(STRUCT WMTabControlAction &tca) : TabControl
 
 	if(tca.eventCode == 2)
 		VP_ShowPanelTab(tca.win, tca.tab)
+		string graph = VP_TabGraph(tca.tab)
+		if(tca.tab == 1)
+			NVAR/Z bias = root:Macro_VP:UPS_bias_V
+			graph = ""
+			if(NVAR_Exists(bias))
+				graph = VP_BiasGraph(bias)
+			endif
+		endif
+		if(strlen(graph))
+			DoWindow/F $graph
+		endif
 	endif
 	return 0
 End
@@ -2255,6 +2305,8 @@ Function VP_ShowPanelTab(string win, variable tab)
 	elseif(tab == 3)
 		VP_RefreshUPSLEIPSControls(win)
 	endif
+	VP_SyncTabGraphPopups(win)
+	VP_UpdateLiveHooks()
 	VP_DrawTabGuides(win, tab)
 End
 
@@ -2297,11 +2349,12 @@ Function VP_DrawTabGuides(string win, variable tab)
 	switch(tab)
 		case 0:
 			VP_DrawArrow(win, 116, 68, 82)
-			VP_DrawArrow(win, 116, 112, 130)
-			VP_DrawLabel(win, 18, 129, "Cursor(A, B)", 0)
-			VP_DrawArrow(win, 116, 166, 184)
-			VP_DrawLabel(win, 18, 183, "Cursor(C, D)", 0)
-			VP_DrawArrow(win, 116, 220, 238)
+			VP_DrawArrow(win, 116, 106, 110)
+			VP_DrawArrow(win, 116, 140, 158)
+			VP_DrawLabel(win, 18, 157, "Cursor(A, B)", 0)
+			VP_DrawArrow(win, 116, 194, 212)
+			VP_DrawLabel(win, 18, 211, "Cursor(C, D)", 0)
+			VP_DrawArrow(win, 116, 248, 266)
 			break
 		case 1:
 			VP_DrawSplit(win, 225, 180, 186, 117, 333, 204)
@@ -2317,16 +2370,17 @@ Function VP_DrawTabGuides(string win, variable tab)
 			break
 		case 2:
 			SetDrawEnv/W=$win linefgc=(39321, 39321, 39321), dash=3
-			DrawLine/W=$win 226, 74, 226, 384
+			DrawLine/W=$win 226, 74, 226, 414
 			VP_DrawArrow(win, 116, 148, 162)
 			VP_DrawArrow(win, 116, 189, 203)
 			VP_DrawArrow(win, 116, 255, 269)
-			VP_DrawArrow(win, 336, 158, 172)
-			VP_DrawArrow(win, 336, 200, 218)
-			VP_DrawLabel(win, 238, 216, "Cursor(A, B)", 0)
-			VP_DrawArrow(win, 336, 252, 268)
-			VP_DrawLabel(win, 238, 266, "Cursor(C, D)", 0)
-			VP_DrawArrow(win, 336, 302, 318)
+			VP_DrawArrow(win, 336, 158, 170)
+			VP_DrawArrow(win, 336, 194, 208)
+			VP_DrawArrow(win, 336, 236, 252)
+			VP_DrawLabel(win, 238, 250, "Cursor(A, B)", 0)
+			VP_DrawArrow(win, 336, 286, 302)
+			VP_DrawLabel(win, 238, 300, "Cursor(C, D)", 0)
+			VP_DrawArrow(win, 336, 336, 352)
 			break
 		case 3:
 			SetDrawEnv/W=$win linefgc=(39321, 39321, 39321), dash=3
@@ -2335,11 +2389,12 @@ Function VP_DrawTabGuides(string win, variable tab)
 		case 4:
 			VP_DrawArrow(win, 116, 66, 80)
 			VP_DrawArrow(win, 116, 112, 126)
-			VP_DrawArrow(win, 116, 154, 170)
-			VP_DrawLabel(win, 18, 169, "Cursor(A, B)", 0)
-			VP_DrawArrow(win, 116, 202, 218)
-			VP_DrawLabel(win, 18, 217, "Cursor(C, D)", 0)
-			VP_DrawArrow(win, 116, 250, 264)
+			VP_DrawArrow(win, 116, 150, 154)
+			VP_DrawArrow(win, 116, 182, 198)
+			VP_DrawLabel(win, 18, 197, "Cursor(A, B)", 0)
+			VP_DrawArrow(win, 116, 230, 246)
+			VP_DrawLabel(win, 18, 245, "Cursor(C, D)", 0)
+			VP_DrawArrow(win, 116, 278, 292)
 			break
 		default:
 			break
@@ -2740,7 +2795,8 @@ Function VP_BiasGraphPopProc(STRUCT WMPopupAction &pa) : PopupMenuControl
 	return 0
 End
 
-// Live fitting hooks follow the toggle: on every linked graph when on, none when off.
+// Live fitting hooks follow the toggle: on every spectrum graph when on, none when off.
+// Bias-dependence and UPS-LEIPS graphs are never fitted.
 Function VP_UpdateLiveHooks()
 
 	NVAR/Z live   = root:Macro_VP:UPS_live_fit
@@ -2749,7 +2805,7 @@ Function VP_UpdateLiveHooks()
 	variable i
 	for(i = 0; i < ItemsInList(graphs); i += 1)
 		graph = StringFromList(i, graphs)
-		if(NVAR_Exists(live) && live && numtype(VP_BiasForGraph(graph)) == 0)
+		if(NVAR_Exists(live) && live && VP_IsSpectrumGraph(graph))
 			SetWindow $graph, hook(VP_live)=VP_LiveFitHook
 		else
 			SetWindow $graph, hook(VP_live)=$""
@@ -2773,30 +2829,199 @@ Function VP_LiveFitHook(STRUCT WMWinHookStruct &s)
 	return 0
 End
 
-// Refits the pair of the moved cursor, then recalculates that side and the IP of
-// the linked bias. Incomplete states (a missing cursor or background) are skipped.
+// Graph linked to tab ① (VB), ③ (LEIPS) or REELS; tab ② links per bias instead.
+Function/S VP_TabGraphKey(variable tab)
+
+	switch(tab)
+		case 0:
+			return "VB_graph"
+		case 2:
+			return "LEIPS_graph"
+		case 4:
+			return "REELS_graph"
+		default:
+			return ""
+	endswitch
+End
+
+Function/S VP_TabGraph(variable tab)
+
+	string key = VP_TabGraphKey(tab)
+	if(strlen(key) == 0)
+		return ""
+	endif
+	SVAR/Z graph = $("root:Macro_VP:" + key)
+	if(!SVAR_Exists(graph) || WinType(graph) != 1)
+		return ""
+	endif
+	return graph
+End
+
+Function VP_LinkTabGraph(variable tab, string graph)
+
+	string key = VP_TabGraphKey(tab)
+	if(strlen(key) == 0)
+		return -1
+	endif
+	string/G $("root:Macro_VP:" + key) = graph
+	VP_UpdateUPSLEIPSSteps()
+	VP_UpdateLiveHooks()
+	VP_RefreshAnalysisPanels()
+	return 0
+End
+
+// Links the top graph to a tab that has no graph yet (after Calc or a new plot).
+Function VP_LinkTopGraphIfNone(variable tab)
+
+	if(strlen(VP_TabGraph(tab)) == 0 && strlen(WinName(0, 1)))
+		VP_LinkTabGraph(tab, WinName(0, 1))
+	endif
+End
+
+Function VP_SyncTabGraphPopups(string win)
+
+	string controls = "t0_graph;t2_graph;t4_graph"
+	string control, graph
+	variable i
+	for(i = 0; i < ItemsInList(controls); i += 1)
+		control = StringFromList(i, controls)
+		ControlInfo/W=$win $control
+		if(V_flag != 0)
+			graph = VP_TabGraph(str2num(control[1]))
+			PopupMenu $control, win=$win, mode=1, popvalue=SelectString(strlen(graph) > 0, "(none)", graph)
+		endif
+	endfor
+	VP_SyncBiasGraphPopup(win)
+	VP_UpdateUPSLEIPSSteps()
+End
+
+// Steps ① and ② of tab ④ show the linked graphs, or ask for clicks without links.
+Function VP_UpdateUPSLEIPSSteps()
+
+	string vb    = VP_TabGraph(0)
+	string leips = VP_TabGraph(2)
+	if(strlen(vb) && strlen(leips))
+		string/G root:Macro_VP:UL_step1 = "① VB graph: " + vb + " (tab ①)"
+		string/G root:Macro_VP:UL_step2 = "② LEIPS graph: " + leips + " (tab ③)"
+	else
+		string/G root:Macro_VP:UL_step1 = "① Click the VB graph"
+		string/G root:Macro_VP:UL_step2 = "② Click the LEIPS vs. Evac graph"
+	endif
+End
+
+Function VP_TabGraphPopProc(STRUCT WMPopupAction &pa) : PopupMenuControl
+
+	if(pa.eventCode != 2)
+		return 0
+	endif
+	variable tab = str2num(pa.ctrlName[1])
+	if(cmpstr(pa.popStr, "(none)") == 0)
+		VP_LinkTabGraph(tab, "")
+	else
+		VP_LinkTabGraph(tab, pa.popStr)
+		DoWindow/F $(pa.popStr)
+	endif
+	VP_SyncTabGraphPopups(pa.win)
+	return 0
+End
+
+// Buttons of the analysis panel that act on a spectrum graph. Only these bring the
+// graph linked to their tab (or to the selected bias) to the front first, so the
+// fit does not depend on which graph was clicked last. Controls of older saved
+// panels and the LEET column of tab ③ keep acting on the top graph.
+StrConstant VP_LINKED_CONTROLS = "t0_cursor;t0_edge;t0_bg;t0_calc;t0_copy;t1_cursor;t1_edge;t1_cutedge;t1_bg;t1_cutbg;t1_vbmcalc;t1_cutcalc;t1_calc;t1_copy;t2_cursor;t2_cbm;t2_bg;t2_calc;t4_cursor;t4_edge;t4_bg;t4_calc"
+
+Function/S VP_LinkedGraphForControl(string ctrlName)
+
+	if(WhichListItem(ctrlName, VP_LINKED_CONTROLS) < 0)
+		return ""
+	endif
+	variable tab = str2num(ctrlName[1])
+	if(tab == 1)
+		NVAR/Z bias = root:Macro_VP:UPS_bias_V
+		if(!NVAR_Exists(bias))
+			return ""
+		endif
+		return VP_BiasGraph(bias)
+	endif
+	return VP_TabGraph(tab)
+End
+
+// Without a linked graph nothing changes and the top graph is used as before.
+Function VP_FocusLinkedGraph(string ctrlName)
+
+	string graph = VP_LinkedGraphForControl(ctrlName)
+	if(strlen(graph) == 0)
+		return 0
+	endif
+	if(cmpstr(WinName(0, 1), graph) != 0)
+		DoWindow/F $graph
+	endif
+	return 1
+End
+
+Function VP_IsSpectrumGraph(string graph)
+
+	if(WhichListItem(graph, "VP_Ecut_vs_bias;VP_VBM_vs_bias;VP_IP_vs_bias") >= 0)
+		return 0
+	endif
+	return cmpstr(GetUserData(graph, "", "VP_UPSLEIPS"), "1") != 0
+End
+
+// Refits the pair of the moved cursor and recalculates the result of the open tab:
+// ① 0 V VBM, ② VBM / cut-off / IP of the bias, ③ EA, REELS band gap.
+// Incomplete states (a missing cursor or background) are skipped without dialogs.
 Function VP_LiveFit(string graph, string cursorName)
 
 	NVAR/Z live = root:Macro_VP:UPS_live_fit
 	if(!NVAR_Exists(live) || !live || cmpstr(WinName(0, 1), graph) != 0)
 		return 0
 	endif
-	variable bias  = VP_BiasForGraph(graph)
-	variable index = WhichListItem(cursorName, "A;B;C;D;E;F;G;H")
-	if(numtype(bias) || index < 0)
+	variable pair = floor(WhichListItem(cursorName, "A;B;C;D;E;F;G;H") / 2)
+	variable tab  = NumVarOrDefault("root:Macro_VP:VP_panel_tab", 1)
+	if(pair < 0 || (tab != 1 && pair > 1) || tab == 3)
 		return 0
 	endif
-	variable kind   = floor(index / 2) + 1
+	string linked = VP_TabGraph(tab)
+	if(tab != 1 && strlen(linked) && cmpstr(linked, graph) != 0)
+		return 0
+	endif
+	variable bias   = NaN
 	variable status = 0
 	try
-		fit_UPS_base("", SelectString(mod(kind, 2) == 1, "coef_BG", "coef_edge"), kind); AbortOnRTE
-		VP_CalcBiasEdgeFor(bias, SelectNumber(kind <= 2, 2, 1), 1); AbortOnRTE
+		switch(tab)
+			case 0: // VB at 0 V
+				fit_UPS_base("", "", pair + 1); AbortOnRTE
+				VP_CalcVBM0(quiet = 1); AbortOnRTE
+				break
+			case 1: // biased UPS
+				bias = VP_BiasForGraph(graph)
+				if(numtype(bias))
+					bias = VP_SelectedBias()
+				endif
+				fit_UPS_base("", "", pair + 1); AbortOnRTE
+				VP_CalcBiasEdgeFor(bias, SelectNumber(pair <= 1, 2, 1), 1); AbortOnRTE
+				break
+			case 2: // LEIPS: CBM edge and background give EA
+				fit_UPS_base("", "", pair + 1); AbortOnRTE
+				calc_VBM_or_Ecutoff_or_EA(3, quiet = 1); AbortOnRTE
+				break
+			case 4: // REELS: onset and background give Eg
+				fit_UPS_base("", "", pair + 1, label = "REELS"); AbortOnRTE
+				calc_VBM_or_Ecutoff_or_EA(4, quiet = 1); AbortOnRTE
+				break
+			default:
+				break
+		endswitch
 		status = 1
 	catch
 		variable error = GetRTError(1)
 	endtry
-	VP_LabelBiasIP(graph, bias)
-	if(numtype(VP_BiasForGraph(graph)) == 0)
+	if(status && tab != 1 && strlen(linked) == 0)
+		VP_LinkTabGraph(tab, graph)
+	endif
+	if(tab == 1 && numtype(bias) == 0)
+		VP_LabelBiasIP(graph, bias)
 		variable/G root:Macro_VP:UPS_bias_V = bias
 		VP_RefreshBiasDisplay()
 		VP_RefreshAnalysisPanels()
@@ -2815,6 +3040,7 @@ Function VP_RefreshAnalysisPanels()
 		ControlInfo/W=$panel t1_biastabs
 		if(V_flag != 0)
 			VP_RefreshBiasTabs(panel)
+			VP_SyncTabGraphPopups(panel)
 		endif
 	endfor
 End
@@ -3064,14 +3290,15 @@ Function VP_ShowBiasTable()
 End
 
 // Tab ①: the 0 V VBM is kept apart from the VBM of biased spectra.
-Function VP_CalcVBM0()
+Function VP_CalcVBM0([variable quiet])
 
-	calc_VBM_or_Ecutoff_or_EA(1)
+	calc_VBM_or_Ecutoff_or_EA(1, quiet = !ParamIsDefault(quiet) && quiet)
 	NVAR       vbm                         = root:Macro_VP:VBM_UPS
 	SVAR       source                      = root:Macro_VP:VP_VBM_source
 	variable/G root:Macro_VP:VBM_0V        = vbm
 	variable/G root:Macro_VP:VP_VBM0_valid = 1
 	string/G   root:Macro_VP:VBM_0V_source = source
+	VP_LinkTopGraphIfNone(0)
 	VP_AutoFillUPSLEIPS()
 End
 
@@ -3176,21 +3403,25 @@ End
 
 Function ButtonProc_VBM0_VP(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	VP_CalcVBM0()
 End
 
 Function ButtonProc_bias_VBM_VP(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	VP_CalcBiasEdge(1)
 End
 
 Function ButtonProc_bias_cutoff_VP(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	VP_CalcBiasEdge(2)
 End
 
 Function ButtonProc_bias_IP_VP(string ctrlName) : ButtonControl
 
+	VP_FocusLinkedGraph(ctrlName)
 	VP_CalcBiasIP()
 End
 
@@ -3589,6 +3820,14 @@ Function VP_InitAnalysis()
 	if(!NVAR_Exists(live))
 		variable/G root:Macro_VP:UPS_live_fit = 0
 	endif
+	VP_UpdateUPSLEIPSSteps()
+	string keys = "VB_graph;LEIPS_graph;REELS_graph"
+	for(i = 0; i < ItemsInList(keys); i += 1)
+		SVAR/Z link = $("root:Macro_VP:" + StringFromList(i, keys))
+		if(!SVAR_Exists(link))
+			string/G $("root:Macro_VP:" + StringFromList(i, keys)) = ""
+		endif
+	endfor
 	VP_InitBiasTable()
 	// Creates the selected-bias globals the panel controls are bound to.
 	VP_RefreshBiasDisplay()
