@@ -78,7 +78,7 @@ Igor 本体の回帰テストは [tests/VersaProbeTests.ipf](tests/VersaProbeTes
 
 ## 8.3.9 の互換性と安全性
 
-**1 Igor 実験ファイルにつき1解析**という従来の運用を維持します。公開関数の名前と引数、`root:Macro_VP` の共通変数、従来の解析式は保持します。パネルを再度開いても保存済みの値や試料名を初期化しません。解析表も既存セルを保持し、編集した IP 用電圧列を解析時に上書きしません。新しい未入力セルは NaN とし、有限な X/Y の組だけをフィットに使います。
+**1 Igor 実験ファイルにつき1解析**という従来の運用を維持します。`root:Macro_VP` の共通変数と従来の解析式を保持します。別の `.ipf` からの呼び出しはない運用を前提に、明確なタイポのある関数名・内部変数名は修正し、ファイル内の参照を揃えています。旧名の互換用ラッパーは追加していません。パネルを再度開いても保存済みの値や試料名を初期化しません。解析表も既存セルを保持し、編集した IP 用電圧列を解析時に上書きしません。新しい未入力セルは NaN とし、有限な X/Y の組だけをフィットに使います。
 
 VBM とカットオフの係数は `coef_edge_VBM`・`coef_BG_VBM`・`coef_edge_Ecut`・`coef_BG_Ecut` に分け、元 wave とフィットの種類を Note に記録します。従来の `coef_edge`・`coef_BG` は最後に成功した結果として残します。旧 PXP 内の保存済み数値と図は変更しません。元 wave や種類を特定できない旧係数から交点を再計算する場合は、必要なエッジと背景を再フィットしてください。旧実験の共通変数からの IP 計算は維持し、新規解析では VBM・カットオフの計算済み状態を確認します。
 
@@ -87,3 +87,34 @@ CSV は全ブロックを検査してから数値 wave を作成します。末�
 クリップボードをコマンドとして実行する項目は標準メニューから外しました。従来の `ec()` は手動呼び出し用に残し、内容を表示して確認を受けてから実行します。測定 CSV、`data/`、`results/` は Git の除外対象です。匿名化してレビューしたテスト CSV だけを `tests/fixtures/` に置けます。
 
 REELS の一次エネルギー 1000 eV、UPS の光子エネルギー 21.22 eV、バンドパスフィルターの定数とエネルギー軸の符号は、この修正では変更していません。測定条件との一致は解析時に確認してください。
+
+
+## 開発時の静的解析と整形
+
+[igorpro-8-development](https://github.com/assb-lab/igorpro-dev-skills/blob/main/skills/igorpro-8-development/SKILL.md) に従い、Igor Pro 8.04 を対象にします。使用可能な [IPT](https://docs.byte-physics.de/ipt/) を用意して次を実行します。
+
+```sh
+ipt --version
+ipt check Macro_VersaProbe.ipf tests/VersaProbeTests.ipf
+ipt lint Macro_VersaProbe.ipf tests/VersaProbeTests.ipf
+ipt format -i Macro_VersaProbe.ipf tests/VersaProbeTests.ipf
+git diff --check
+```
+
+IPT は使用期限があるため、期限切れや起動不能を成功と扱わないでください。整形後は差分を確認し、check と lint を再実行します。既存マクロの組み込み関数エラー処理を変えないため、`#pragma rtFunctionErrors=1` は本体へ無条件に追加せず、新しい回帰テストにだけ設定しています。
+
+IPT は静的解析ツールであり、Igor Pro 本体のコンパイル・実行の代わりにはなりません。今回の確認内容と制約は [検証記録](docs/validation-8.3.9.md) を参照してください。
+
+
+### 命名整理
+
+| 旧名 | 新名 |
+| --- | --- |
+| `extract_vaules_VP` | `extract_values_VP` |
+| `ButtonProc_create_UPSLEIPS_grpah` | `ButtonProc_create_UPSLEIPS_graph` |
+| `intitCP_VP` | `initCopyOffset_VP` |
+| `Copytraces_oft` | `CopyTracesWithOffset_VP` |
+
+内部変数の `index_writtern`、`out_put_path`、他用途から残っていた `name_last_mImZ_wave` なども用途に合う名前へ修正しました。保存済みデータに使う `oftCP`・`intCP` などのグローバル名は変更していません。更新後は旧解析パネルを閉じ、Macros メニューから開き直してください。保存済みの解析値は保持します。
+
+XPS と LEET/LEIPS の共通読込処理は `VP_LoadSpectrumCSV` にまとめています。コピーのオフセット初期化はメニューから値を指定でき、キャンセル時は設定を変更しません。
