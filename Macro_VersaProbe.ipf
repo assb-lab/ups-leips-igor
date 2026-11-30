@@ -1207,6 +1207,8 @@ Function Load_LEET_LEET_der_LEIPS()
 	appendtograph Y_wave_LEET_der vs X_wave_LEET_der
 	appendtograph/R Y_wave_LEIPS vs X_wave_LEIPS
 	graph_style_LEET_LEETder_LEIPS()
+	// Live fit in tab ③ uses the Gaussian LEET(der) fit on this graph.
+	SetWindow kwTopWin, userdata(VP_role)="LEET"
 
 	variable left_max  = wavemax(Y_wave_LEET)
 	variable left_max2 = wavemax(Y_wave_LEET_der)
@@ -1265,10 +1267,15 @@ Function graph_style_LEET_LEETder_LEIPS()
 	TextBox/C/N=text_LEET_der/F=0/A=LC/X=3.00/Y=41.00 "\\K(1,16019,65535)LEET(der)"
 End
 
-Function fitgauss_forEvac_VP()
+// quiet=1 (live fit) returns -1 instead of an Abort dialog when the fit cannot run.
+Function fitgauss_forEvac_VP([variable quiet])
 
+	quiet = !ParamIsDefault(quiet) && quiet
 	variable p1, p2
 	if(VP_ValidateCursors("A", "B", 5, p1, p2) < 0)
+		if(quiet)
+			return -1
+		endif
 		Abort "LEET peak fit requires five finite points on the same source Y/X trace."
 	endif
 	WAVE   source  = CsrWaveRef(A)
@@ -1282,6 +1289,9 @@ Function fitgauss_forEvac_VP()
 		CurveFit/Q/N gauss, kwCWave=coefficients, source[p1, p2]
 	endif
 	if(V_fitError || V_fitQuitReason || numtype(coefficients[0]) || numtype(coefficients[1]) || numtype(coefficients[2]) || numtype(coefficients[3]) || coefficients[3] == 0)
+		if(quiet)
+			return -1
+		endif
 		Abort "LEET peak fit failed. Existing Evac and coefficients were preserved."
 	endif
 	Duplicate/O coefficients, root:Macro_VP:W_coef_Epeak_LEET_der
@@ -1305,6 +1315,7 @@ Function fitgauss_forEvac_VP()
 	ModifyGraph rgb($fitname)=(65535, 0, 0), hideTrace($fitname)=0
 	SetWindow $(WinName(0, 1)), hook(VP_snap)=VP_CursorSnapHook
 	Calc_Evac_VP()
+	return 0
 End
 
 Function ButtonProc_fitting_EpeakofLEETder_VP(string ctrlName) : ButtonControl
@@ -1434,6 +1445,7 @@ Function convert_Vbias_to_Evac_and_draw_graph(variable order_of_waves)
 	Label bottom, "\\Z16\\f01Energy from \\f03E\\B\\Z16\\f01vac.\\M\\Z16\\f01 / eV"
 	SetAxis/A/R bottom
 	TextBox/C/N=text0/F=0/A=LC/X=3.00/Y=40.00 "\f01LEIPS"
+	SetWindow kwTopWin, userdata(VP_role)="LEIPS"
 End
 
 Function get_max_value_of_axis(variable typ)
@@ -3078,7 +3090,16 @@ Function VP_LiveFit(string graph, string cursorName)
 		return 0
 	endif
 	string linked = VP_TabGraph(tab)
-	if(tab != 1 && strlen(linked) && cmpstr(linked, graph) != 0)
+	if(tab == 2)
+		// LEET graph: A/B bracket the LEET(der) peak, which takes the Gaussian fit.
+		if(VP_IsLEETGraph(graph))
+			return VP_LiveFitLEETPeak(pair)
+		endif
+		// Linear CBM edge and background only on the LEIPS vs E_vac graph.
+		if(cmpstr(linked, graph) != 0 && cmpstr(GetUserData(graph, "", "VP_role"), "LEIPS") != 0)
+			return 0
+		endif
+	elseif(tab != 1 && strlen(linked) && cmpstr(linked, graph) != 0)
 		return 0
 	endif
 	variable bias = NaN
@@ -3145,6 +3166,32 @@ Function VP_LiveFit(string graph, string cursorName)
 		VP_RefreshBiasDisplay()
 		VP_RefreshAnalysisPanels()
 	endif
+	return status
+End
+
+// The combined LEET graph, or any graph whose cursor A sits on a LEET derivative.
+Function VP_IsLEETGraph(string graph)
+
+	if(cmpstr(GetUserData(graph, "", "VP_role"), "LEET") == 0)
+		return 1
+	endif
+	WAVE/Z onA = CsrWaveRef(A, graph)
+	return WaveExists(onA) && StringMatch(NameOfWave(onA), "*_der_*")
+End
+
+// Gaussian LEET(der) peak from cursors A and B, then E_peak and E_vac.
+Function VP_LiveFitLEETPeak(variable pair)
+
+	variable p1, p2
+	if(pair != 0 || VP_ValidateCursors("A", "B", 5, p1, p2) < 0)
+		return 0
+	endif
+	variable status = 0
+	try
+		status = (fitgauss_forEvac_VP(quiet = 1) == 0); AbortOnRTE
+	catch
+		variable error = GetRTError(1)
+	endtry
 	return status
 End
 

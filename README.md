@@ -122,7 +122,7 @@ IP(V_bias) = hν − (E_cut-off − E_VBM)
 - **ライブフィット**：パネル下部の `Live fit on cursor move` をオンにすると、開いているタブに応じて、カーソルを動かすたびにフィットと計算をやり直します。
   - ① VB：A/B → VBM edge、C/D → BG → 0 V の VBM
   - ② IP(bias)：A–H → そのバイアスの VBM・カットオフ・IP
-  - ③ LEIPS：A/B → CBM edge、C/D → BG → EA
+  - ③ LEIPS：LEET のグラフ（Load で作る重ね描き、または LEET(der) の上のカーソル）では A/B → LEET(der) のガウスフィット → E_peak・E_vac。LEIPS のグラフ（紐付けたグラフまたは Convert で作ったグラフ）では A/B → CBM edge、C/D → BG → EA
   - REELS：A/B → Onset、C/D → BG → Eg
 
   紐付けがあるタブでは、紐付けたグラフだけが対象です。背景がまだないなどの途中の状態では、エラーを出さずにスキップします。背景は傾きありの直線でフィットします。

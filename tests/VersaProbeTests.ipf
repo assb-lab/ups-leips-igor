@@ -899,6 +899,8 @@ Function VPT_LiveFitOtherTabs()
 	VP_LinkTabGraph(2, "VPT_OtherGraph")
 	VPT_Assert(VP_LiveFit("VPT_OtherGraph", "A") == 0, "LEIPS CBM edge alone is skipped quietly")
 	VPT_Assert(VP_LiveFit("VPT_OtherGraph", "C") == 1 && abs(ea + 1) < 1e-8, "LEIPS tab: live fit gives EA")
+	VPT_LiveFitLEET()
+	DoWindow/F VPT_OtherGraph
 	variable/G root:Macro_VP:VP_panel_tab = 4
 	VP_LinkTabGraph(4, "VPT_OtherGraph")
 	VPT_Assert(VP_LiveFit("VPT_OtherGraph", "C") == 1 && abs(eg - 1001) < 1e-8, "REELS tab: live fit gives the band gap")
@@ -932,4 +934,31 @@ Function VPT_GraphGrid()
 	VP_GraphSlot(3, 1, position)
 	VPT_Assert(position.left == 966 && position.right == (966 + 321) && position.bottom == (position.top + 229), "slot rectangle")
 	KillVariables/Z root:Macro_VP:plotn
+End
+
+// Tab ③ on the LEET graph: A/B run the Gaussian LEET(der) fit, never a linear edge.
+Function VPT_LiveFitLEET()
+
+	variable/G root:Macro_VP:VP_panel_tab = 2
+	Make/O/D/N=101 leetX = -8 + 0.04 * p, synth_der_CPS = 10 * exp(-((leetX[p] + 6) / 0.5)^2)
+	Display/N=VPT_LEETGraph synth_der_CPS vs leetX
+	SetWindow VPT_LEETGraph, userdata(VP_role)="LEET"
+	Cursor/P A, synth_der_CPS, 30
+	Cursor/P B, synth_der_CPS, 70
+	VPT_Assert(VP_IsLEETGraph("VPT_LEETGraph"), "LEET graph recognised")
+	VPT_Assert(VP_LiveFit("VPT_LEETGraph", "A") == 1, "LEET graph: live fit runs the Gaussian peak fit")
+	WAVE peak = root:Macro_VP:W_coef_Epeak_LEET_der
+	VPT_Assert(abs(peak[2] + 6) < 1e-4, "Gaussian peak position fitted")
+	VPT_Assert(ItemsInList(WaveList("synth_der_CPS_*fit*", ";", "")) == 0, "no linear fit line on the LEET graph")
+	VPT_Assert(VP_LiveFit("VPT_LEETGraph", "C") == 0, "only A/B are used on the LEET graph")
+	SetWindow VPT_LEETGraph, userdata(VP_role)=""
+	Cursor/K A
+	Cursor/K B
+	Make/O/D/N=101 plainY = synth_der_CPS
+	AppendToGraph plainY vs leetX
+	Cursor/P A, plainY, 30
+	Cursor/P B, plainY, 70
+	VPT_Assert(!VP_IsLEETGraph("VPT_LEETGraph") && VP_LiveFit("VPT_LEETGraph", "A") == 0, "unlinked graph without a LEIPS role gets no linear fit")
+	DoWindow/K VPT_LEETGraph
+	variable/G root:Macro_VP:VP_panel_tab = 2
 End
