@@ -104,14 +104,41 @@ Function VPT_CoreBody()
 	VPT_Assert(VP_CoefMatches(vbm, source, 1), "fit source and kind provenance")
 	Make/D/O/N=2 other = {0, 1}
 	VPT_Assert(!VP_CoefMatches(vbm, other, 1), "reject other source")
+	VPT_LinearExtrapolation()
 	return 0
+End
+
+// The closed-form extrapolation must agree with Igor's own line fit.
+Function VPT_LinearExtrapolation()
+
+	Make/FREE/D/N=5 result
+	Make/FREE/D/N=3 biasX = {-10, -7, -5}
+	Make/FREE/D/N=3 exact = 5.72 + 0.02 * biasX[p]
+	VPT_Assert(VP_LinearExtrapolate(exact, biasX, result) == 0, "three biases extrapolate")
+	VPT_Assert(abs(result[0] - 5.72) < 1e-10 && abs(result[1] - 0.02) < 1e-10 && result[3] == 3, "exact line intercept and slope")
+	VPT_Assert(result[2] < 1e-8, "exact line has no intercept uncertainty")
+	Make/FREE/D/N=4 noisyX = {-10, -7, NaN, -5}
+	Make/FREE/D/N=4 noisyY = {5.40, 5.47, 9.99, 5.49}
+	VPT_Assert(VP_LinearExtrapolate(noisyY, noisyX, result) == 0 && result[3] == 3, "nonfinite pair excluded")
+	Make/FREE/D/N=3 fitX = {-10, -7, -5}
+	Make/FREE/D/N=3 fitY = {5.40, 5.47, 5.49}
+	Make/FREE/D/N=2 coefficients
+	CurveFit/Q/N line, kwCWave=coefficients, fitY/X=fitX
+	WAVE W_sigma
+	VPT_Assert(abs(result[0] - coefficients[0]) < 1e-9 && abs(result[1] - coefficients[1]) < 1e-9, "matches CurveFit line coefficients")
+	VPT_Assert(abs(result[2] - W_sigma[0]) < 1e-9 && abs(result[4] - W_sigma[1]) < 1e-9, "matches CurveFit standard errors")
+	KillWaves/Z W_sigma
+	Make/FREE/D/N=2 twoX = {-10, -5}, twoY = {5.4, 5.5}
+	VPT_Assert(VP_LinearExtrapolate(twoY, twoX, result) < 0 && numtype(result[0]) == 2, "two biases rejected")
+	Make/FREE/D/N=3 sameX = {-5, -5, -5}
+	VPT_Assert(VP_LinearExtrapolate(fitY, sameX, result) < 0, "identical biases rejected")
 End
 
 // Full graph/global integration suite must run in an empty disposable experiment.
 // It refuses an existing Macro_VP folder; no live experiment data are renamed.
 Function VPT_Run()
 
-	if(DataFolderExists("root:Macro_VP") || DataFolderExists("root:VPT_TestData") || WinType("VPT_AnalysisPanel") || WinType("UPS_analysis"))
+	if(DataFolderExists("root:Macro_VP") || DataFolderExists("root:VPT_TestData") || WinType("VPT_AnalysisPanel") || WinType("UPS_analysis") || WinType("VP_IP_vs_bias") || WinType("VP_bias_table"))
 		Abort "VPT_Run requires a disposable empty experiment. Use VPT_Core for isolated helper checks."
 	endif
 	VPT_Core()
@@ -127,6 +154,8 @@ Function VPT_Run()
 	DoWindow/K VPT_FitGraph
 	DoWindow/K VPT_LongNameGraph
 	DoWindow/K VPT_AnalysisPanel
+	DoWindow/K VP_IP_vs_bias
+	DoWindow/K VP_bias_table
 	SetDataFolder previous
 	KillDataFolder/Z root:Macro_VP
 	KillDataFolder/Z root:VPT_TestData
@@ -176,6 +205,7 @@ Function VPT_GlobalBody()
 	VPT_Assert(voltage[0] == -12.345, "edited independent voltage preserved")
 	VPT_PanelSettings()
 	VPT_FitIntegration()
+	VPT_BiasWorkflow()
 End
 
 // Recreate the actual panel through its supported macro entry in the disposable suite.
@@ -184,10 +214,27 @@ Function VPT_PanelSettings()
 	DFREF previous = GetDataFolderDFR()
 	Execute "UPS_analysis_new()"
 	DoWindow/C VPT_AnalysisPanel
-	ControlInfo/W=VPT_AnalysisPanel popup_bandpass
+	ControlInfo/W=VPT_AnalysisPanel t2_bandpass
 	VPT_Assert(V_value == 3, "reopened panel displays the preserved bandpass filter")
 	NVAR bandpass = root:Macro_VP:type_bandpass_filter
 	VPT_Assert(bandpass == 3, "opening panel preserves the computation's bandpass filter")
+	ControlInfo/W=VPT_AnalysisPanel t0_calc
+	VPT_Assert(V_disable == 0, "first tab shows the 0 V VBM controls")
+	ControlInfo/W=VPT_AnalysisPanel t1_calc
+	VPT_Assert(V_disable == 1, "first tab hides the biased cut-off controls")
+	VP_ShowPanelTab("VPT_AnalysisPanel", 1)
+	ControlInfo/W=VPT_AnalysisPanel t1_calc
+	VPT_Assert(V_disable == 0, "bias tab shows its controls")
+	ControlInfo/W=VPT_AnalysisPanel t0_calc
+	VPT_Assert(V_disable == 1, "bias tab hides the VBM controls")
+	ControlInfo/W=VPT_AnalysisPanel button4
+	VPT_Assert(V_disable == 0, "shared graph controls stay visible on every tab")
+	DoWindow/K VPT_AnalysisPanel
+	Execute "UPS_analysis_new()"
+	DoWindow/C VPT_AnalysisPanel
+	ControlInfo/W=VPT_AnalysisPanel t1_calc
+	VPT_Assert(V_disable == 0, "reopened panel restores the last tab")
+	VP_ShowPanelTab("VPT_AnalysisPanel", 0)
 	DoWindow/K VPT_AnalysisPanel
 	SetDataFolder previous
 End
@@ -285,4 +332,90 @@ Function VPT_LongNameFit()
 	VPT_Assert(cmpstr(protected, NameOfWave(vbmCurve)) != 0, "unrelated existing wave is preserved")
 	DoWindow/K VPT_LongNameGraph
 	DoWindow/K VPT_AnalysisPanel
+End
+
+// Invented values: VBM 1 eV, IP(V) = 5.72 + 0.02 V, exported on an uncorrected BE axis.
+Function VPT_BiasWorkflow()
+
+	VP_InitAnalysis()
+	VP_ClearBiasTable()
+	NVAR ip0      = root:Macro_VP:IP0_UPS
+	NVAR vbm      = root:Macro_VP:VBM_UPS
+	NVAR vbmValid = root:Macro_VP:VP_VBM_valid
+	NVAR biasV    = root:Macro_VP:UPS_bias_V
+	VPT_Assert(numtype(ip0) == 2, "cleared extrapolation is NaN")
+	vbmValid = 0
+	VPT_Assert(VP_AddBiasPoint(NaN, 1, "") < 0, "missing bias rejected")
+	VPT_AddSyntheticBias(-7, 0)
+	VPT_AddSyntheticBias(-10, 0)
+	VPT_AddSyntheticBias(-5, 0)
+	WAVE   biasW   = root:Macro_VP:UPS_bias:Bias_V
+	WAVE   ecutW   = root:Macro_VP:UPS_bias:Ecut_measured
+	WAVE   corrW   = root:Macro_VP:UPS_bias:Ecut_corrected
+	WAVE   ipW     = root:Macro_VP:UPS_bias:IP_bias
+	WAVE/T sources = root:Macro_VP:UPS_bias:Source_path
+	VPT_Assert(numpnts(biasW) == 3 && biasW[0] == -10 && biasW[2] == -5, "rows sorted by bias")
+	VPT_Assert(cmpstr(sources[0], "synthetic_-10") == 0, "source path follows its row when sorted")
+	VPT_Assert(numtype(ipW[0]) == 2, "IP stays NaN until the 0 V VBM is calculated")
+	VPT_Assert(abs(corrW[0] - (21.22 - 5.52 + 1)) < 1e-9, "bias correction subtracts the negative bias")
+	VPT_AddSyntheticBias(-7, 0.3)
+	VPT_AddSyntheticBias(-7, 0)
+	VPT_Assert(numpnts(biasW) == 3, "same bias replaces its row")
+	variable aborted = 0
+	try
+		VP_ExtrapolateBiasIP(0)
+	catch
+		aborted = 1
+	endtry
+	VPT_Assert(aborted && numtype(ip0) == 2, "extrapolation without a 0 V VBM is refused")
+	vbm      = 1
+	vbmValid = 1
+	VPT_Assert(VP_UpdateBiasIP() == 1 && abs(ipW[1] - (5.72 - 0.14)) < 1e-9, "IP(V) uses the corrected cut-off and 0 V VBM")
+	VP_ExtrapolateBiasIP(0)
+	NVAR slope = root:Macro_VP:IP0_UPS_slope
+	NVAR sigma = root:Macro_VP:IP0_UPS_sigma
+	VPT_Assert(abs(ip0 - 5.72) < 1e-9 && abs(slope - 0.02) < 1e-9 && sigma < 1e-8, "IP extrapolated to 0 V")
+	Redimension/N=2 ipW
+	VP_InitBiasTable()
+	VPT_Assert(numpnts(ipW) == 3 && numtype(ipW[2]) == 2, "shortened column padded with NaN")
+	VP_UpdateBiasIP()
+	VPT_Assert(abs(ipW[2] - (5.72 - 0.1)) < 1e-9, "padded IP recomputed from its cut-off")
+	NVAR eaLEIPS = root:Macro_VP:EA_LEIPS
+	eaLEIPS = 3.1
+	variable/G root:Macro_VP:VP_EA_valid = 1
+	ip0 = NaN
+	VP_FillUPSLEIPS()
+	NVAR vbmUL = root:Macro_VP:EF_minus_EVBM_UPSLEIPS
+	NVAR ipUL  = root:Macro_VP:IP_UPSLEIPS
+	NVAR eaUL  = root:Macro_VP:EA_UPSLEIPS
+	VPT_Assert(vbmUL == 1 && abs(ipUL - 5.72) < 1e-9 && eaUL == 3.1, "UPS-LEIPS fields filled from VBM, IP(0 V), and EA")
+	Make/O/D/N=3 vbmSource = p
+	VP_RecordResult(vbmSource, 1)
+	VPT_Assert(numtype(ip0) == 2, "a new VBM invalidates the extrapolated IP")
+	VP_ExtrapolateBiasIP(1)
+	VPT_Assert(WinType("VP_IP_vs_bias") == 1, "extrapolation graph created")
+	VP_ExtrapolateBiasIP(1)
+	VPT_Assert(ItemsInList(TraceNameList("VP_IP_vs_bias", ";", 1)) == 3, "redrawing does not duplicate traces")
+	VP_ShowBiasTable()
+	VPT_Assert(WinType("VP_bias_table") == 2, "bias table shown")
+	DoWindow/K VP_IP_vs_bias
+	DoWindow/K VP_bias_table
+	VP_ClearBiasTable()
+	VPT_Assert(numpnts(biasW) == 0 && numtype(ip0) == 2, "clearing removes rows and the extrapolation")
+	biasV   = NaN
+	aborted = 0
+	try
+		VP_CalcBiasCutoff()
+	catch
+		aborted = 1
+	endtry
+	VPT_Assert(aborted && numpnts(biasW) == 0, "cut-off without a bias is refused")
+End
+
+// offset shifts the cut-off to check that a repeated bias replaces its row.
+Function VPT_AddSyntheticBias(variable bias, variable offset)
+
+	variable ip        = 5.72 + 0.02 * bias
+	variable corrected = 21.22 - ip + 1
+	VPT_Assert(VP_AddBiasPoint(bias, corrected + bias + offset, "synthetic_" + num2str(bias)) == 0, "bias row added")
 End

@@ -44,9 +44,10 @@ ULI_IGOR_PROCEDURES_DIR="/path/to/Igor Procedures" ./scripts/install_igor_alias.
 
 | 処理 | 入口・用途 |
 | --- | --- |
-| UPS | パネルの `Load UPS spectra (*.csv)`、VBM・カットオフの直線フィットと交点、IP 計算 |
+| UPS (VB) | パネルのタブ①。0 V の価電子帯スペクトルから VBM を直線フィットの交点で求める |
+| UPS (bias) → IP | パネルのタブ②。バイアスを印加したスペクトルのカットオフから各バイアスの IP を求め、直線フィットで 0 V へ外挿 |
 | LEET / LEIPS | `Load LEET,LEET(der),LEIPS`、LEET 微分ピークの Gaussian フィット、真空準位の設定、LEIPS のエネルギー軸変換と EA 計算 |
-| UPS–LEIPS | パネル右側の `Create UPS-LEIPS graph.`、UPS 解析表とバイアス依存グラフ |
+| UPS–LEIPS | パネルのタブ④。VBM・IP (0 V)・EA の転記と `Create UPS-LEIPS graph` |
 | XPS | メニューの `XPSload_VP` で MultiPak 出力 CSV を読み込み、`XPSsave_VP()` で CasaXPS 用テキストを保存 |
 | CasaXPS | `Casaload_All()` で `Save Tab ASCII` → `Columns of Tables` の出力を読み込み |
 | REELS | パネル右下の読み込み・グラフ整形・オンセットと背景のフィット・バンドギャップ計算 |
@@ -55,7 +56,37 @@ ULI_IGOR_PROCEDURES_DIR="/path/to/Igor Procedures" ./scripts/install_igor_alias.
 
 入力 CSV は元マクロが想定する装置出力形式を対象とします。任意の列構成の CSV を読み込む汎用ローダーではありません。LEET 一括読み込みの選択順は **LEET → LEET 微分 → LEIPS** です。Shift を押した読み込みでは LEIPS のみを対象とします。
 
-UPS の IP 計算には、元マクロに記載された `IP = 21.22 − (Ecutoff − EVBM)` を使用します。バンドパスフィルターのエネルギーもマクロ内の定数です。解析時には測定条件・エネルギー基準・選択したフィット範囲を確認してください。結果の wave やグラフを残すには Igor の実験ファイルを保存します。
+UPS の IP は、元マクロと同じ光子エネルギー hν = 21.22 eV を使って求めます。解析時には測定条件・エネルギー基準・選択したフィット範囲を確認してください。
+
+### UPS 解析パネルのタブ
+
+パネルは解析の順にタブで分かれています。グラフ整形ボタンと試料名は全タブ共通で、パネル下部に常に表示されます。最後に開いたタブは実験内に保存され、パネルを開き直すと復元します。
+
+| タブ | 内容 |
+| --- | --- |
+| ① VB (0 V) | 価電子帯スペクトルの読み込み、カーソル A–D、`VBM edge`・`BG`・`Calc VBM` |
+| ② Bias → IP | バイアス印加スペクトルの読み込み、カーソル E–H、カットオフの計算、バイアス表、0 V への外挿 |
+| ③ LEIPS | LEET・LEIPS の読み込みから EA の計算まで |
+| ④ UPS–LEIPS | 結果の転記と UPS–LEIPS グラフの作成 |
+| REELS | REELS の読み込みからバンドギャップの計算まで |
+
+### バイアス印加 UPS から IP を 0 V へ外挿する
+
+VersaProbe が出力するバイアス印加スペクトルの結合エネルギー軸は、**バイアス補正前**のものとして扱います。測定したカットオフは `E_cut(測定) = E_cut(真) + V_bias` です。各バイアスの IP は、タブ①で求めた 0 V の VBM を使って次の式で計算します。
+
+```text
+IP(V_bias) = hν − [(E_cut − V_bias) − E_VBM(0 V)]
+```
+
+1. タブ①で 0 V のスペクトルから VBM を計算します。
+2. タブ②でバイアス印加スペクトルを表示し、`Sample bias` にそのスペクトルのバイアス（例：`-10`）を入力します。
+3. `Put cursors E–H` で初期位置を置き、カットオフのエッジ（E, F）と背景（G, H）をフィットして `Calc → add row` を押します。結果は `root:Macro_VP:UPS_bias` の表に1行追加されます。同じバイアスの行は置き換わります。
+4. -5 V・-7 V・-10 V など3つ以上のバイアスで繰り返し、`Extrapolate IP → 0 V` を押します。IP を V_bias の1次式でフィットし、切片を IP (0 V)、切片の標準誤差を σ として表示します。グラフ `VP_IP_vs_bias` に測定点・フィット直線・0 V の点を描きます。
+5. タブ④の `Fill from results` で、VBM・IP (0 V)・EA を UPS–LEIPS グラフの入力欄に転記します。転記時には現在の表と VBM から IP (0 V) を計算し直します。EA はタブ③で計算済みの場合だけ転記します。
+
+表の各列は `Bias_V`（V）、`Ecut_measured`（補正前の E_cut）、`Ecut_corrected`（E_cut − V_bias）、`IP_bias`、`Source_path`（元 wave）です。特定の行をフィットから外す場合は `Ecut_measured` を NaN にします。VBM を計算し直すと各行の IP を再計算し、外挿済みの IP (0 V) は NaN に戻ります。フィットの傾きが 0.5 eV/V を超える場合は、スペクトルがすでにバイアス補正済みではないか確認するよう履歴に警告を出します。
+
+旧パネルにあった単一スペクトルの `Calculate IP`、`Initialize UPS analysis table.`、`Plot EVBM, Ecut-off, IP vs ...` はパネルから外しました。関数 `calc_IP_VP()`・`initialize_UPS_analysis_VP()`・`fit_UPS_analysis_VP()` と既存の解析表はそのまま残しているため、コマンドラインから呼び出せます。旧実験に保存されたパネルも、従来のボタン処理関数で動作します。バンドパスフィルターのエネルギーもマクロ内の定数です。結果の wave やグラフを残すには Igor の実験ファイルを保存します。
 
 ## 更新方法
 
