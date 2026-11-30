@@ -834,7 +834,7 @@ Window UPS_analysis() : Panel
 	SetVariable t1_newbias, limits={-Inf, Inf, 1}, value=root:Macro_VP:UPS_new_bias
 	Button t1_addbias, pos={192.00, 68.00}, size={110.00, 24.00}, proc=ButtonProc_add_bias_VP, title="Add bias tab", fSize=13
 	Button t1_rmbias, pos={308.00, 68.00}, size={140.00, 24.00}, proc=ButtonProc_remove_bias_VP, title="Remove this tab…", fSize=13
-	TabControl t1_biastabs, pos={12.00, 98.00}, size={72.00, 26.00}, proc=VP_BiasTabProc, fSize=12
+	TabControl t1_biastabs, pos={12.00, 98.00}, size={436.00, 326.00}, proc=VP_BiasTabProc, fSize=12, appearance={os9}
 	TabControl t1_biastabs, tabLabel(0)="-5 V", value=0, userdata(count)="1"
 	Button t1_edge, pos={238.00, 178.00}, size={190.00, 28.00}, proc=ButtonProc_1_VP, title="VBM edge", fSize=15
 	Button t1_cutedge, pos={22.00, 178.00}, size={190.00, 28.00}, proc=ButtonProc_1_2_VP, title="Cut-off edge", fSize=15
@@ -2295,8 +2295,6 @@ Function VP_DrawTabGuides(string win, variable tab)
 			VP_DrawArrow(win, 116, 220, 238)
 			break
 		case 1:
-			SetDrawEnv/W=$win linefgc=(39321, 39321, 39321), fillpat=0
-			DrawRect/W=$win 12, 123, 448, 424
 			VP_DrawSplit(win, 225, 152, 158, 117, 333, 176)
 			VP_DrawLabel(win, 24, 175, "Cursor(E, F)", 0)
 			VP_DrawLabel(win, 426, 175, "Cursor(A, B)", 1)
@@ -2625,8 +2623,6 @@ Function VP_RefreshBiasTabs(string win)
 		TabControl t1_biastabs, win=$win, tabLabel(i)=""
 	endfor
 	TabControl t1_biastabs, win=$win, userdata(count)=num2str(n)
-	// Native tabs are centred in the control, so the control is only as wide as its tabs.
-	TabControl t1_biastabs, win=$win, size={max(72, 14 + 58 * n), 26}
 	NVAR/Z   selected = root:Macro_VP:UPS_bias_V
 	variable row      = -1
 	if(NVAR_Exists(selected))

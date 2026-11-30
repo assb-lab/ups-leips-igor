@@ -264,6 +264,7 @@ Function VPT_PanelSettings()
 	ControlInfo/W=VPT_AnalysisPanel t1_biastabs
 	VPT_Assert(V_disable == 0 && V_value == 0 && strsearch(S_recreation, "-10 V", 0) >= 0, "default bias sub-tabs shown with -5 V selected")
 	VPT_Assert(cmpstr(GetUserData("VPT_AnalysisPanel", "t1_biastabs", "count"), "3") == 0, "three default bias sub-tabs")
+	VPT_Assert(V_Width == 436 && strsearch(S_recreation, "os9", 0) >= 0, "bias sub-tabs use one full-size outline frame")
 	VP_BiasRow(-3, 1)
 	VP_RefreshBiasTabs("VPT_AnalysisPanel")
 	ControlInfo/W=VPT_AnalysisPanel t1_biastabs
