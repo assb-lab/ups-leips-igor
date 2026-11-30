@@ -73,6 +73,10 @@ python3 -m unittest discover -s tests -v
 
 自動チェックでは Finder をスタブに置き換え、一時フォルダでバックアップ・置換範囲・失敗時の既存ファイル保持・正常終了メッセージとエラー出力の不在を確認します。GitHub Actions は macOS のみで同じチェックを実行し、シェルには `/bin/bash` を使います。これらは Igor の解析テストや実際の Finder エイリアス作成とは別の検証です。
 
+同じワークフローの `IPT static checks` ジョブは、Git に登録されたすべての `.ipf` に構文チェック・Lint・整形確認を実行します。CI はソースを変更せず、整形差分があれば失敗します。[igor-dev-ci-poc](https://github.com/ks250206/igor-dev-ci-poc) を参考に、公式 macOS 版 IPT `v0.11.1-7-g67f3069` の ZIP を SHA-256 検証後に使用します。
+
+この IPT の表示上の使用期限は2027-02-24です。期限切れ・取得失敗・チェックサム不一致は CI を失敗させます。更新時は [公式配布元](https://docs.byte-physics.de/ipt/) の新しい macOS ZIP を確認し、ワークフローの `IPT_RELEASE` と `IPT_SHA256` を一緒に更新してください。
+
 Igor 本体の回帰テストは [tests/VersaProbeTests.ipf](tests/VersaProbeTests.ipf) の `VPT_Run()` です。**使い捨ての実験**に `Macro_VersaProbe.ipf` とともに読み込み、コンパイルして実行します。合成 wave を使って CSV の末尾・ゼロ点・不正値、CasaXPS の名前衝突、フィット係数の分離、交点、ピーク位置、旧データの互換性と解析表の保持を確認します。実行前に作業中の実験を保存し、実測データの入った実験では実行しないでください。実機・実測データの検証状況は PR 本文で区別して記録します。
 
 
@@ -102,6 +106,8 @@ git diff --check
 ```
 
 IPT は使用期限があるため、期限切れや起動不能を成功と扱わないでください。整形後は差分を確認し、check と lint を再実行します。既存マクロの組み込み関数エラー処理を変えないため、`#pragma rtFunctionErrors=1` は本体へ無条件に追加せず、新しい回帰テストにだけ設定しています。
+
+CI ではこの互換性上の判断に合わせ、本体 `Macro_VersaProbe.ipf` だけ `lint --exclude CodeStyleDefaultPragmas` を使用します。pragma 推奨規則全体が除外されるため、他の既存 pragma の変更時は個別に確認してください。テストおよび今後追加する別の `.ipf` は全 Lint 規則を適用し、他の終了コードや警告を一括で無視しません。
 
 IPT は静的解析ツールであり、Igor Pro 本体のコンパイル・実行の代わりにはなりません。今回の確認内容と制約は [検証記録](docs/validation-8.3.9.md) を参照してください。
 

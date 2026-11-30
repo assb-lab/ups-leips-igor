@@ -9,6 +9,53 @@ permissions:
   contents: read
 
 jobs:
+  ipt:
+    name: IPT static checks
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install official macOS IPT
+        shell: bash
+        env:
+          IPT_RELEASE: v0.11.1-7-g67f3069
+          IPT_SHA256: a57af68b86a5bc290bcd78da94e5dd5da41982d85b86fab4a6d299dbf06e3b30
+        run: |
+          set -euo pipefail
+          ipt_dir="$RUNNER_TEMP/ipt"
+          mkdir -p "$ipt_dir"
+          curl --proto '=https' --tlsv1.2 --fail --show-error --location \
+            --retry 2 --max-time 120 \
+            "https://docs.byte-physics.de/ipt/_static/binary/$IPT_RELEASE/macosx/ipt.zip" \
+            -o "$ipt_dir/ipt.zip"
+          printf '%s  %s\n' "$IPT_SHA256" "$ipt_dir/ipt.zip" | shasum -a 256 -c -
+          unzip -q "$ipt_dir/ipt.zip" -d "$ipt_dir"
+          chmod 0755 "$ipt_dir/ipt"
+          "$ipt_dir/ipt" --version
+          echo "$ipt_dir" >> "$GITHUB_PATH"
+      - name: Check syntax, lint, and formatting of tracked .ipf files
+        shell: bash
+        run: |
+          set -euo pipefail
+          formatted="$RUNNER_TEMP/ipt-formatted.ipf"
+          while IFS= read -r -d '' file; do
+            echo "::group::$file"
+            ipt --color no check "$file"
+            if [[ "$file" == "Macro_VersaProbe.ipf" ]]; then
+              # Preserve legacy runtime error handling; do not add rtFunctionErrors=1.
+              ipt --color no lint --exclude CodeStyleDefaultPragmas "$file"
+            else
+              ipt --color no lint "$file"
+            fi
+            ipt --color no format "$file" > "$formatted"
+            if ! cmp -s "$file" "$formatted"; then
+              echo "::error file=$file::Run ipt format -i to format this file."
+              diff -u "$file" "$formatted" || true
+              exit 1
+            fi
+            echo "::endgroup::"
+          done < <(git ls-files -z -- '*.ipf')
+
   installer:
     runs-on: macos-latest
     steps:
