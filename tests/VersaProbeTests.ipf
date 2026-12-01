@@ -43,10 +43,10 @@ End
 
 Function VPT_CoreBody()
 
-	Make/FREE/T/N=8 rows = {"header1", "header2", "Region", "header4", "header5", "0,0", "1,2", "2,4"}
+	Make/FREE/T/N=8 rows = {"header1", "header2", "Region", "header4", "header5", "0 , 0", "1,2", "2 , 4"}
 	Make/FREE/D/N=0 xx, yy, starts, counts
 	Make/FREE/T/N=0 regions
-	VPT_Assert(VP_ParseBlocks(rows, xx, yy, regions, starts, counts) == 0, "EOF block")
+	VPT_Assert(VP_ParseBlocks(rows, xx, yy, regions, starts, counts) == 0, "EOF block with optional comma spacing")
 
 	VPT_Assert(numpnts(xx) == 3 && xx[0] == 0 && yy[0] == 0, "valid zero pair")
 	VPT_Assert(cmpstr(regions[0], "Region") == 0, "third header row is region")
@@ -118,6 +118,25 @@ Function VPT_CoreBody()
 	VPT_Assert(VP_ClipLine(100, -10, 39, 0, -5, 105, segment) == 0 && abs(segment[0]) < 1e-12 && abs(segment[1] - 10.5) < 1e-12, "steep line clipped on a reversed axis")
 	VPT_Assert(VP_ClipLine(1, 0, 0, 10, 0, 2, segment) == 0 && segment[0] == 0 && segment[1] == 10, "flat visible line spans the axis")
 	VPT_Assert(VP_ClipLine(500, 1, 0, 10, 0, 2, segment) < 0 && segment[0] == 0 && segment[1] == 10, "line outside the box reported")
+	Make/FREE/D/N=5 efCoef = {1, 0, 10, 5, 0}
+	VPT_Assert(numtype(EFStep_KE(efCoef, 5)) == 0 && numtype(EFStep_BE(efCoef, 5)) == 0, "EF step functions stay finite when sigma is zero")
+	string fn1 = "Mac:dir:1-sample+5V.csv"
+	format_filename_VP(fn1)
+	VPT_Assert(cmpstr(fn1, "a1sample_5V") == 0, "filename formatter cleans illegal name characters")
+	string fn2 = "Mac:dir:plainname"
+	format_filename_VP(fn2)
+	VPT_Assert(cmpstr(fn2, "plainname") == 0, "filename formatter handles names without a period")
+	Make/FREE/T/N=0 splitOut
+	str_to_textwave("a\rb\rc\rd\re\rf\rg\rh\ri\rj\r", splitOut, "\r")
+	str_to_textwave("k\rl", splitOut, "\r")
+	VPT_Assert(numpnts(splitOut) == 12 && cmpstr(splitOut[0], "a") == 0 && cmpstr(splitOut[9], "j") == 0 && cmpstr(splitOut[11], "l") == 0, "str_to_textwave appends cleanly and keeps trailing line")
+	string maxBase = "S"
+	variable li
+	for(li = 1; li < 255; li += 1)
+		maxBase += "a"
+	endfor
+	string suffixed = VP_SuffixedName(maxBase, "_Ecutoff")
+	VPT_Assert(strlen(suffixed) == 255 && StringMatch(suffixed, "*_Ecutoff"), "suffixed name stays within 255 bytes and keeps suffix")
 	return 0
 End
 
@@ -244,6 +263,9 @@ Function VPT_PanelSettings()
 	VPT_Assert(V_left == (4 * 322) && V_top == 53, "panel opens right of the 4-column graph grid")
 	NVAR bandpass = root:Macro_VP:type_bandpass_filter
 	VPT_Assert(bandpass == 3, "opening panel preserves the computation's bandpass filter")
+	PopMenuProc_bandpass_VP("t2_bandpass", 2, "2_4.43 eV")
+	VPT_Assert(bandpass == 2, "bandpass menu can be changed before fitting LEET(der)")
+	PopMenuProc_bandpass_VP("t2_bandpass", 3, "3_4.35 eV")
 	ControlInfo/W=VPT_AnalysisPanel t0_calc
 	VPT_Assert(V_disable == 0, "first tab shows the 0 V VBM controls")
 	ControlInfo/W=VPT_AnalysisPanel t0_load
@@ -562,8 +584,17 @@ Function VPT_FillAndDraw()
 	VPT_Assert(cutLeft == 322 && cutTop == (53 + 2 * 258), "bias graphs fill row 3 from column 2")
 	VP_ExtrapolateBiasIP(1)
 	VPT_Assert(ItemsInList(TraceNameList("VP_IP_vs_bias", ";", 1)) == 2 && ItemsInList(TraceNameList("VP_Ecut_vs_bias", ";", 1)) == 2, "redrawing does not duplicate traces")
+	VPT_Assert(ItemsInList(TraceNameList("VP_VBM_vs_bias", ";", 1)) == 3, "E_VBM vs bias includes the 0 V VB marker trace")
+	WAVE vbm0MarkerX = root:Macro_VP:UPS_bias:Bias_0V
+	WAVE vbm0MarkerY = root:Macro_VP:UPS_bias:EVBM_0V_bias
+	VPT_Assert(vbm0MarkerX[0] == 0 && abs(vbm0MarkerY[0] - 0.8) < 1e-9, "0 V VB marker sits at (0 V, VBM_0V)")
 	WAVE fitVBM = root:Macro_VP:UPS_bias:fit_EVBM_bias
-	VPT_Assert(abs(fitVBM(0) - 1) < 1e-9, "E_VBM fit line passes the synthetic 0 V VBM")
+	VPT_Assert(abs(fitVBM(0) - 1) < 1e-9, "E_VBM fit line ignores the 0 V VB marker and fits biased points only")
+	vbm0 = 1.35
+	VP_SyncVBM0Marker()
+	VPT_Assert(abs(vbm0MarkerY[0] - 1.35) < 1e-9 && abs(fitVBM(0) - 1) < 1e-9, "updating 0 V VB moves only the 0 V marker, never the bias fit")
+	vbm0 = 0.8
+	VP_SyncVBM0Marker()
 	string fitText = StringByKey("TEXT", AnnotationInfo("VP_Ecut_vs_bias", "text_fit"), ":", ";")
 	VPT_Assert(strsearch(fitText, "y = 0.980x + ", 0) >= 0, "E_cut-off fit equation shown")
 	fitText = StringByKey("TEXT", AnnotationInfo("VP_IP_vs_bias", "text_fit"), ":", ";")
@@ -583,7 +614,11 @@ Function VPT_FillAndDraw()
 	VP_ShowBiasTable()
 	VPT_Assert(WinType("VP_bias_table") == 2, "bias table shown")
 	VP_ClearBiasValues()
-	VPT_Assert(strlen(AnnotationInfo("VP_IP_vs_bias", "text_fit")) == 0 && numtype(fitIP(0)) == 2, "cleared table removes fit lines and equations")
+	VPT_Assert(WhichListItem("text_fit", AnnotationList("VP_IP_vs_bias")) < 0 && numtype(fitIP(0)) == 2, "cleared table removes fit lines and equations")
+	// Plotting with only one bias (no slope, no text_fit) must not error when removing text_fit.
+	VPT_SetSyntheticBias(-10, "spec10")
+	VP_ExtrapolateBiasIP(1)
+	VPT_Assert(WhichListItem("text_fit", AnnotationList("VP_IP_vs_bias")) < 0 && WhichListItem("text_fit", AnnotationList("VP_VBM_vs_bias")) < 0, "single-bias bias graphs plot cleanly without fit equation")
 	DoWindow/K VP_IP_vs_bias
 	DoWindow/K VP_Ecut_vs_bias
 	DoWindow/K VP_VBM_vs_bias
@@ -618,6 +653,15 @@ Function VPT_REELSAxis()
 	fit_UPS_base("ignored", "coef_BG", 2, label = "REELS")
 	calc_VBM_or_Ecutoff_or_EA(4)
 	VPT_Assert(abs(eg - 10.5) < 1e-8, "E_loss axis gives Eg without conversion")
+	NVAR/Z savedEg = reelsY_Eg
+	VPT_Assert(NVAR_Exists(savedEg) && abs(savedEg - 10.5) < 1e-8, "REELS band gap saved as _Eg")
+	variable doubleElossAborted = 0
+	try
+		change_Ek_to_Eloss_REELS()
+	catch
+		doubleElossAborted = 1
+	endtry
+	VPT_Assert(doubleElossAborted, "already-converted E_loss graph is not converted twice")
 	DoWindow/K VPT_REELSGraph
 	Display/N=VPT_REELSGraph reelsY vs reels_KE
 	Cursor/P A, reelsY, 0
@@ -682,6 +726,8 @@ Function VPT_FitKeepsAxes()
 	GetAxis/W=VPT_AxisGraph/Q bottom
 	VPT_Assert(V_min == bottomStart && V_max == bottomEnd && V_min > V_max, "reversed bottom range kept after fitting")
 	VPT_Assert(strsearch(StringByKey("SETAXISFLAGS", AxisInfo("VPT_AxisGraph", "bottom")), "/R", 0) >= 0, "reverse setting kept for Autoscale Axes")
+	ButtonProc_6_VP("")
+	VPT_Assert(strsearch(StringByKey("SETAXISFLAGS", AxisInfo("VPT_AxisGraph", "bottom")), "/R", 0) >= 0, "X exp keeps reverse setting on Binding Energy axis")
 	VPT_Assert(strsearch(StringByKey("SETAXISFLAGS", AxisInfo("VPT_AxisGraph", "left")), "/R", 0) < 0, "a normal axis is not marked reversed")
 	GetAxis/W=VPT_AxisGraph/Q left
 	VPT_Assert(V_min == leftStart && V_max == leftEnd, "left range kept after fitting")
@@ -892,12 +938,26 @@ Function VPT_LiveFitOtherTabs()
 	VPT_Assert(strlen(VP_LinkedGraphForControl("t0_edge")) == 0, "no link: fit buttons keep using the top graph")
 	VP_LinkTabGraph(0, "VPT_LiveGraph")
 	VPT_Assert(cmpstr(VP_LinkedGraphForControl("t0_edge"), "VPT_LiveGraph") == 0, "tab ① fit button targets its linked graph")
+	VPT_Assert(strlen(VP_BiasGraph(-7)) == 0, "linking a graph to tab ① unlinks it from bias tabs")
 	VPT_Assert(strlen(VP_LinkedGraphForControl("button0")) == 0 && strlen(VP_LinkedGraphForControl("t2_fit")) == 0, "old panel controls and the LEET column keep the top graph")
+	VP_LinkBiasGraph(-7, "VPT_LiveGraph")
+	VPT_Assert(strlen(VP_TabGraph(0)) == 0, "linking a graph to a bias unlinks it from tab ①")
 	VPT_Assert(cmpstr(VP_LinkedGraphForControl("t1_calc"), VP_BiasGraph(-7)) == 0, "tab ② buttons target the graph of the selected bias")
-	VP_LinkTabGraph(0, "")
+	VP_LinkBiasGraph(-7, "")
 	variable/G root:Macro_VP:VP_panel_tab = 0
 	VPT_Assert(VP_LiveFit("VPT_LiveGraph", "C") == 1 && abs(vbm0 + 1) < 1e-8, "VB tab: live fit gives the 0 V VBM")
 	VPT_Assert(cmpstr(VP_TabGraph(0), "VPT_LiveGraph") == 0, "first successful live fit links the VB graph")
+	// Even while tab ② is open, moving cursors on the linked 0 V VB graph updates VBM_0V and never mutates the bias table.
+	variable/G root:Macro_VP:VP_panel_tab = 1
+	VP_SelectBias(-7)
+	WAVE     vbmW    = root:Macro_VP:UPS_bias:EVBM_bias
+	WAVE     ipW     = root:Macro_VP:UPS_bias:IP_bias
+	variable row7    = VP_BiasRow(-7, 0)
+	variable oldVBM7 = vbmW[row7]
+	variable oldIP7  = ipW[row7]
+	vbm0 = 99
+	VPT_Assert(VP_LiveFit("VPT_LiveGraph", "C") == 1 && abs(vbm0 + 1) < 1e-8, "linked VB graph still updates 0 V VBM while tab ② is open")
+	VPT_Assert(vbmW[row7] == oldVBM7 && ipW[row7] == oldIP7, "linked VB live fit never overwrites bias table values")
 	WAVE liveX, liveY
 	Duplicate/O liveX, otherX
 	Duplicate/O liveY, otherY
@@ -906,7 +966,12 @@ Function VPT_LiveFitOtherTabs()
 	Cursor/P B, otherY, 2
 	Cursor/P C, otherY, 3
 	Cursor/P D, otherY, 5
+	variable/G root:Macro_VP:VP_panel_tab = 0
 	VPT_Assert(VP_LiveFit("VPT_OtherGraph", "C") == 0, "VB tab ignores graphs other than its linked graph")
+	// Tab ② must not adopt an unlinked graph that has no cut-off cursors (A-D only), even when the selected bias is unlinked.
+	variable/G root:Macro_VP:VP_panel_tab = 1
+	VP_SelectBias(-5)
+	VPT_Assert(VP_LiveFit("VPT_OtherGraph", "C") == 0 && strlen(VP_BiasGraph(-5)) == 0, "bias tab ignores unlinked graph without cut-off cursors")
 	variable/G root:Macro_VP:VP_panel_tab = 2
 	VP_LinkTabGraph(2, "VPT_OtherGraph")
 	VPT_Assert(VP_LiveFit("VPT_OtherGraph", "A") == 0, "LEIPS CBM edge alone is skipped quietly")
@@ -915,14 +980,19 @@ Function VPT_LiveFitOtherTabs()
 	DoWindow/F VPT_OtherGraph
 	variable/G root:Macro_VP:VP_panel_tab = 4
 	VP_LinkTabGraph(4, "VPT_OtherGraph")
-	VPT_Assert(VP_LiveFit("VPT_OtherGraph", "C") == 1 && abs(eg - 1001) < 1e-8, "REELS tab: live fit gives the band gap")
-	WAVE/Z reelsCurve = otherY_BG_fit_REELS
+	VPT_Assert(VP_LiveFit("VPT_OtherGraph", "C") == 0, "REELS tab: background cursors C/D are not live-updated")
+	VPT_Assert(VP_LiveFit("VPT_OtherGraph", "D") == 0, "REELS tab: cursor D is not live-updated")
+	VPT_Assert(VP_LiveFit("VPT_OtherGraph", "A") == 1 && abs(eg - 1001) < 1e-8, "REELS tab: onset edge live fit gives the band gap")
+	WAVE/Z reelsCurve = otherY_edge_fit_REELS
 	VPT_Assert(WaveExists(reelsCurve), "REELS live fit uses the REELS curve names")
 	variable/G root:Macro_VP:VP_panel_tab = 3
-	VPT_Assert(VP_LiveFit("VPT_OtherGraph", "C") == 0, "UPS-LEIPS tab does not fit")
+	VP_LinkTabGraph(4, "")
+	VPT_Assert(VP_LiveFit("VPT_OtherGraph", "C") == 0, "UPS-LEIPS tab does not fit unlinked graphs")
+	VP_LinkTabGraph(2, "VPT_OtherGraph")
 	DoWindow/K VPT_OtherGraph
 	VPT_Assert(strlen(VP_TabGraph(2)) == 0, "closed LEIPS graph is no longer linked")
 	VP_LinkTabGraph(0, "")
+	VP_LinkBiasGraph(-7, "VPT_LiveGraph")
 	variable/G root:Macro_VP:VP_VBM0_valid = 0
 	variable/G root:Macro_VP:VP_EA_valid   = 0
 	variable/G root:Macro_VP:VP_panel_tab  = 1
@@ -932,11 +1002,10 @@ End
 // Loaded spectra fill four columns: VB, IP -5/-7/-10 V in row 1, LEET... in row 2.
 Function VPT_GraphGrid()
 
-	NewDataFolder/O root:Macro_VP
-	variable/G root:Macro_VP:plotn = 0
+	KillVariables/Z root:Macro_VP:plotn
 	STRUCT Rect position
 	calc_graph_position(position)
-	VPT_Assert(position.left == 0 && position.top == 53, "first spectrum in row 1, column 1")
+	VPT_Assert(position.left == 0 && position.top == 53, "first spectrum in row 1, column 1 even when plotn starts missing")
 	calc_graph_position(position)
 	calc_graph_position(position)
 	calc_graph_position(position)

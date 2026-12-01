@@ -98,7 +98,11 @@ Function VP_LoadSpectrumCSV(variable derivative)
 	LoadWave/A/Q/J/K=2/V={"", "\t,", 0, 0}/B=columnInfoStr Filepath
 	print "output " + Filename
 
-	WAVE/T Fname = $(Filename)
+	WAVE/Z/T Fname = $(Filename)
+	if(!WaveExists(Fname))
+		SetDataFolder root:
+		Abort "Could not load spectrum CSV. No spectra were imported."
+	endif
 	Make/FREE/D/N=0 checkX, checkY, checkStarts, checkCounts
 	Make/FREE/T/N=0 checkRegions
 	if(VP_ParseBlocks(Fname, checkX, checkY, checkRegions, checkStarts, checkCounts) < 0)
@@ -145,11 +149,17 @@ EndMacro
 
 Function XPSsave1_VP()
 
-	SVAR/Z xl   = root:Macro_VP:Xlist
-	SVAR/Z yl   = root:Macro_VP:Ylist
-	int    i    = 0
-	int    imax = itemsinlist(xl)
+	SVAR/Z xl = root:Macro_VP:Xlist
+	SVAR/Z yl = root:Macro_VP:Ylist
+	if(!SVAR_Exists(xl) || !SVAR_Exists(yl))
+		Abort "No loaded spectra found to save."
+	endif
+	int i    = 0
+	int imax = min(itemsinlist(xl), itemsinlist(yl))
 	string output, filename
+	if(imax <= 0)
+		Abort "No loaded spectra found to save."
+	endif
 
 	NewPath/O/M="input save path name" pathname1
 	if(V_Flag)
@@ -199,13 +209,18 @@ Function Casaload1()
 	if(GrepString(Filename[0], "[0-9]"))
 		Filename = "a" + Filename
 	endif
+	Filename       = CleanupName(Filename, 0)
 	columnInfoStr += "N=" + Filename + ";"
 
 	DFREF staging = NewFreeDataFolder()
 	SetDataFolder staging
 	LoadWave/A/Q/J/K=2/V={"", "\t,", 0, 0}/B=columnInfoStr Filepath
 
-	WAVE/T dataw = $(Filename)
+	WAVE/Z/T dataw = $(Filename)
+	if(!WaveExists(dataw))
+		SetDataFolder root:
+		Abort "Could not load CasaXPS CSV. No numeric waves were imported."
+	endif
 	SetDataFolder root:
 	NewDataFolder/O/S $Filename
 	string importedNames = ""
@@ -283,6 +298,7 @@ Function Casaload_All1()
 	if(GrepString(Filename[0], "[0-9]"))
 		Filename = "a" + Filename
 	endif
+	Filename = CleanupName(Filename, 0)
 	DFREF staging = NewFreeDataFolder()
 	SetDataFolder staging
 	string rawName = "VP_CasaRaw"
@@ -290,7 +306,11 @@ Function Casaload_All1()
 
 	LoadWave/A/Q/J/K=2/V={"", "\t,", 0, 0}/B=columnInfoStr Filepath
 
-	WAVE/T wl = $rawName
+	WAVE/Z/T wl = $rawName
+	if(!WaveExists(wl))
+		SetDataFolder root:
+		Abort "Could not load CasaXPS CSV. No numeric waves were imported."
+	endif
 
 	print "load file is " + Filepath
 
@@ -441,9 +461,13 @@ End
 
 Function Copytraces2() // second active window to active window
 
+	string graphs = winlist("*", ";", "win:1")
+	if(ItemsInList(graphs) < 2)
+		Abort "Open at least two graph windows to copy traces."
+	endif
 	setdataFolder root:
 	killstrings/Z fldrSav0
-	string text1 = WinRecreation(stringfromlist(1, winlist("*", ";", "win:1")), 0)
+	string text1 = WinRecreation(stringfromlist(1, graphs), 0)
 	WAVE/T p1    = ListToTextWave(text1, "\r")
 	p1 = replaceString("\t", p1, "")
 
@@ -452,7 +476,7 @@ Function Copytraces2() // second active window to active window
 	grep/Q/E="Label"/INDX p1
 	WAVE tes = W_index
 
-	variable imax = tes[0] - 1
+	variable imax = (numpnts(tes) > 0) ? (tes[0] - 1) : numpnts(p1)
 
 	int i = 0
 	for(i = 2; i < imax; i++)
@@ -475,16 +499,23 @@ End
 
 Function offsetgraph_VP()
 
-	NVAR oftC = root:Macro_VP:oftCP
-	NVAR intC = root:Macro_VP:intCP
+	NVAR/Z oftC = root:Macro_VP:oftCP
+	NVAR/Z intC = root:Macro_VP:intCP
+	if(!NVAR_Exists(oftC) || !NVAR_Exists(intC))
+		Abort "Initialize copy offset and increment first."
+	endif
 
 	variable i, imax
 
-	string tlist = tracenameList(stringfromlist(1, winlist("*", ";", "win:1")), ";", 1 + 4)
+	string graphs = winlist("*", ";", "win:1")
+	if(ItemsInList(graphs) < 2)
+		Abort "Open at least two graph windows to offset copied traces."
+	endif
+	string tlist = tracenameList(stringfromlist(1, graphs), ";", 1 + 4)
 	imax = itemsInList(tlist)
 
 	for(i = 0; i < imax; i++)
-		ModifyGraph offset($(stringfromlist(i, tlist)))={0, oftC * intC}
+		ModifyGraph/Z offset($(stringfromlist(i, tlist)))={0, oftC * intC}
 	endfor
 	intC += 1
 End
@@ -583,9 +614,13 @@ Function fit_UPS_base(string name_savedata, string name_of_coef, variable typ, [
 	SetScale/I x, segment[0], segment[1], "", fit
 	fit = intercept + slope * x
 	Note/K fit, "VP_source=" + GetWavesDataFolder(Ywave, 2) + ";VP_kind=" + suffix + ";VP_output=fit_curve;VP_curve_kind=" + num2str(curveKind) + ";"
-	if(WhichListItem(name_savedata, TraceNameList(graph, ";", 1)) < 0)
+	string fitTrace = VP_TraceOfWave(graph, fit)
+	if(strlen(fitTrace) == 0)
 		VP_AppendOnAxes(graph, fit, xaxis, yaxis)
-		ModifyGraph/W=$graph rgb($name_savedata)=(1, 16019, 65535)
+		fitTrace = VP_TraceOfWave(graph, fit)
+		if(strlen(fitTrace))
+			ModifyGraph/W=$graph rgb($fitTrace)=(1, 16019, 65535)
+		endif
 	endif
 	VP_SetAxisRange(graph, xaxis, xStart, xEnd)
 	VP_SetAxisRange(graph, yaxis, yStart, yEnd)
@@ -735,7 +770,7 @@ End
 // Shift fits a flat background at cursor C; otherwise a line through cursors C and D.
 Function VP_FitBackground(string label)
 
-	variable kind = SelectNumber(GetKeyState(0) == 4, 2, 5)
+	variable kind = SelectNumber((GetKeyState(0) & 4) != 0, 2, 5)
 	fit_UPS_base("", "coef_BG", kind, label = label)
 End
 
@@ -789,8 +824,8 @@ Function calc_VBM_or_Ecutoff_or_EA(variable typ, [variable quiet])
 			label_VBM = "\\f02E\\f00\\BVBM\\M = " + label_VBM
 			TextBox/C/N=label_VBM/F=0/A=RC/X=4.0/Y=40.00/B=1 label_VBM
 
-			variable/G data_folder:$(NameOfWave(source) + "_VBM") = x
-			NVAR       VBM_UPS                                    = root:Macro_VP:VBM_UPS
+			variable/G data_folder:$(VP_SuffixedName(NameOfWave(source), "_VBM")) = x
+			NVAR       VBM_UPS                                                    = root:Macro_VP:VBM_UPS
 			VBM_UPS = x
 			VP_RecordResult(source, 1)
 			break // exit from switch
@@ -800,8 +835,8 @@ Function calc_VBM_or_Ecutoff_or_EA(variable typ, [variable quiet])
 			endif
 			label_VBM = "\\f02E\\f00\\Bcut-off\\M = " + label_VBM
 			TextBox/C/N=label_Ecutoff/F=0/A=RC/X=4.0/Y=29/B=1 label_VBM
-			variable/G data_folder:$(NameOfWave(source) + "_Ecutoff") = x
-			NVAR       Ecutoff_UPS                                    = root:Macro_VP:Ecutoff_UPS
+			variable/G data_folder:$(VP_SuffixedName(NameOfWave(source), "_Ecutoff")) = x
+			NVAR       Ecutoff_UPS                                                    = root:Macro_VP:Ecutoff_UPS
 			Ecutoff_UPS = x
 			VP_RecordResult(source, 2)
 
@@ -812,7 +847,7 @@ Function calc_VBM_or_Ecutoff_or_EA(variable typ, [variable quiet])
 			endif
 			label_VBM = "EA = " + label_VBM
 			TextBox/C/N=label_EA/F=0/A=LC/X=4.00/Y=28.00/B=1 label_VBM
-			variable/G data_folder:$(NameOfWave(source) + "_EA") = x
+			variable/G data_folder:$(VP_SuffixedName(NameOfWave(source), "_EA")) = x
 
 			NVAR EA_LEIPS = root:Macro_VP:EA_LEIPS
 			EA_LEIPS = x
@@ -825,7 +860,7 @@ Function calc_VBM_or_Ecutoff_or_EA(variable typ, [variable quiet])
 
 			// Fits on the E_loss axis (X wave *_Eloss) already give Eg; a kinetic-energy
 			// axis is converted. Shift keeps the legacy "no conversion" override.
-			if(keys != 4 && !StringMatch(StringByKey("VP_xsource", note(coef_edge), "=", ";"), "*_Eloss"))
+			if(!(keys & 4) && !StringMatch(StringByKey("VP_xsource", note(coef_edge), "=", ";"), "*_Eloss"))
 				x = 1000 - x
 			endif
 
@@ -836,7 +871,7 @@ Function calc_VBM_or_Ecutoff_or_EA(variable typ, [variable quiet])
 			endif
 			label_VBM = "\\f02E\\f00\\Bg\\M = " + label_VBM
 			TextBox/C/N=label_REELS/F=0/A=LC/X=4.00/Y=28.00/B=1 label_VBM
-			variable/G data_folder:$(NameOfWave(source) + "_EA") = x
+			variable/G data_folder:$(VP_SuffixedName(NameOfWave(source), "_Eg")) = x
 
 			NVAR Eg_REELS = root:Macro_VP:Eg_REELS
 			Eg_REELS = x
@@ -963,7 +998,7 @@ Window UPS_analysis() : Panel
 	Button t1_table, pos={16.00, 460.00}, size={140.00, 26.00}, proc=ButtonProc_bias_table_VP, title="Show bias table", fSize=13
 	Button t1_copy, pos={162.00, 460.00}, size={140.00, 26.00}, proc=ButtonProc_extract_VP, title="Copy values", fSize=13
 	Button t1_clear, pos={308.00, 460.00}, size={140.00, 26.00}, proc=ButtonProc_bias_clear_VP, title="Clear all values…", fSize=13
-	Button t1_extrap, pos={16.00, 494.00}, size={432.00, 30.00}, proc=ButtonProc_bias_extrap_VP, title="Plot \f02E\f00\Bcut-off\M, \f02E\f00\BVBM\M, IP vs bias → IP(0 V)", fSize=15
+	Button t1_extrap, pos={16.00, 494.00}, size={432.00, 30.00}, proc=ButtonProc_bias_extrap_VP, title="Plot \\f02E\\f00\\Bcut-off\\M, \\f02E\\f00\\BVBM\\M, IP vs bias → IP(0 V)", fSize=15
 	SetVariable t1_ip0, pos={16.00, 532.00}, size={210.00, 22.00}, title="IP (0 V) / eV:", fSize=14
 	SetVariable t1_ip0, format="%.3f", limits={-Inf, Inf, 0}, noedit=1, value=root:Macro_VP:IP0_UPS
 	SetVariable t1_ip0err, pos={238.00, 532.00}, size={210.00, 22.00}, title="± σ / eV:", fSize=14
@@ -1068,35 +1103,51 @@ End
 
 Function ButtonProc_4_VP(string ctrlName) : ButtonControl
 
+	if(strlen(WinName(0, 1)) == 0)
+		Abort "Open a graph window first."
+	endif
 	graphstyle_VP()
 	variable keys = GetKeyState(0)
-	if(keys == 4)
+	if(keys & 4)
 		ModifyGraph noLabel(left)=1
 		ModifyGraph margin(left)=31
-	else
 	endif
 End
 
 Function ButtonProc_5_VP(string ctrlName) : ButtonControl
 
-	GetAxis/Q left
+	string graph = WinName(0, 1)
+	if(strlen(graph) == 0)
+		Abort "Open a graph window first."
+	endif
+	GetAxis/W=$graph/Q left
+	if(V_flag)
+		return 0
+	endif
 	variable Ymin   = V_min
 	variable Ymax   = V_max
 	variable Ywidth = Ymax - Ymin
 	Ymin = V_min - Ywidth * 0.01
 	Ymax = V_max + Ywidth * 0.01
-	setaxis left, Ymin, Ymax
+	VP_SetAxisRange(graph, "left", Ymin, Ymax)
 End
 
 Function ButtonProc_6_VP(string ctrlName) : ButtonControl
 
-	GetAxis/Q bottom
+	string graph = WinName(0, 1)
+	if(strlen(graph) == 0)
+		Abort "Open a graph window first."
+	endif
+	GetAxis/W=$graph/Q bottom
+	if(V_flag)
+		return 0
+	endif
 	variable Ymin   = V_min
 	variable Ymax   = V_max
 	variable Ywidth = Ymax - Ymin
 	Ymin = V_min - Ywidth * 0.01
 	Ymax = V_max + Ywidth * 0.01
-	setaxis bottom, Ymin, Ymax
+	VP_SetAxisRange(graph, "bottom", Ymin, Ymax)
 End
 
 Function ButtonProc_IP_VP(string ctrlName) : ButtonControl
@@ -1106,20 +1157,27 @@ End
 
 Function extract_values_VP()
 
-	string text1 = WinRecreation(stringfromlist(0, winlist("*", ";", "win:1")), 0)
+	string graph = stringfromlist(0, winlist("*", ";", "win:1"))
+	if(strlen(graph) == 0)
+		Abort "Open a spectrum graph first."
+	endif
+	string text1   = WinRecreation(graph, 0)
+	string pattern = "= ([+-]?[[:digit:].]+(?:[eE][+-]?[[:digit:]]+)?) eV"
 
 	string text_label_VBM = grepList(text1, "label_VBM", 0, "\r")
 
-	string VBM_VP, Ecutoff, IP
-	SplitString/E=("= ([-[:digit:].]+) eV") text_label_VBM, VBM_VP
+	string VBM_VP  = ""
+	string Ecutoff = ""
+	string IP      = ""
+	SplitString/E=(pattern) text_label_VBM, VBM_VP
 	print "VBM: " + VBM_VP + " eV"
 
 	string text_label_cutoff = grepList(text1, "label_Ecutoff", 0, "\r")
-	SplitString/E=("= ([-[:digit:].]+) eV") text_label_cutoff, Ecutoff
+	SplitString/E=(pattern) text_label_cutoff, Ecutoff
 	print "Ecut-off: " + Ecutoff + " eV"
 
 	string text_label_IP = grepList(text1, "label_IP", 0, "\r")
-	SplitString/E=("= ([-[:digit:].]+) eV") text_label_IP, IP
+	SplitString/E=(pattern) text_label_IP, IP
 	print "IP: " + IP + " eV"
 
 	if(cmpstr(Ecutoff, "") == 0)
@@ -1162,16 +1220,20 @@ Function format_filename_VP(string &Filename)
 	Filename = ParseFilePath(0, Filename, ":", 1, 0)
 	variable num_of_period = count_word(Filename, ".")
 
-	Filename = replaceString(".", Filename, "_", 1, num_of_period - 1)
+	if(num_of_period > 1)
+		Filename = replaceString(".", Filename, "_", 1, num_of_period - 1)
+	endif
 	Filename = replaceString("-", Filename, "", 1, Inf)
 	Filename = replaceString(" ", Filename, "_", 1, Inf)
 	Filename = replaceString("(", Filename, "_", 1, Inf)
 	Filename = replaceString(")", Filename, "_", 1, Inf)
-	Filename = replaceString("-", Filename, "_", 1, Inf)
 	Filename = ParseFilePath(0, Filename, ".", 0, 0)
 	Filename = replaceString("__", Filename, "_", 1, Inf)
-	if(GrepString(Filename[0], "[0-9]"))
-		Filename = "a" + Filename
+	if(strlen(Filename) > 0)
+		if(GrepString(Filename[0], "[0-9]"))
+			Filename = "a" + Filename
+		endif
+		Filename = CleanupName(Filename, 0)
 	endif
 
 End
@@ -1235,6 +1297,7 @@ Function Load_LEET_LEET_der_LEIPS()
 	variable index_Y_max = VP_PeakIndex(Y_wave_LEET_der)
 	Cursor/P A, $(stringfromlist(1, tracenameList("", ";", 1 + 4))), VP_ClampPoint(index_Y_max - 7, numpnts(Y_wave_LEET_der))
 	Cursor/P B, $(stringfromlist(1, tracenameList("", ";", 1 + 4))), VP_ClampPoint(index_Y_max + 7, numpnts(Y_wave_LEET_der))
+	VP_UpdateLiveHooks()
 
 End
 
@@ -1258,7 +1321,7 @@ Function ButtonProc_LEIPS_load(string ctrlName) : ButtonControl
 
 	variable keys = GetKeyState(0)
 
-	if(keys == 4)
+	if(keys & 4)
 		XPSload1_VP()
 		graph_style_LEET_VP()
 	else
@@ -1292,6 +1355,12 @@ Function fitgauss_forEvac_VP([variable quiet])
 	endif
 	WAVE   source  = CsrWaveRef(A)
 	WAVE/Z sourceX = CsrXWaveRef(A)
+	if(cmpstr(StringByKey("VP_output", note(source), "=", ";"), "fit_curve") == 0)
+		if(quiet)
+			return -1
+		endif
+		Abort "The cursors are on a fit curve. Put them on the measured LEET(der) spectrum."
+	endif
 	Make/FREE/D/N=4 coefficients
 	variable V_fitError      = 0
 	variable V_fitQuitReason = 0
@@ -1314,18 +1383,24 @@ Function fitgauss_forEvac_VP([variable quiet])
 	variable xmin    = pnt2x(source, p1)
 	variable xmax    = pnt2x(source, p2)
 	if(WaveExists(sourceX))
-		xmin = sourceX[p1]; xmax = sourceX[p2]
+		xmin = min(sourceX[p1], sourceX[p2])
+		xmax = max(sourceX[p1], sourceX[p2])
 	endif
 	Make/D/O/N=200 folder:$fitname
 	WAVE fit = folder:$fitname
 	SetScale/I x, xmin, xmax, "", fit
 	fit = coefficients[0] + coefficients[1] * exp(-((x - coefficients[2]) / coefficients[3])^2)
-	Note/K fit, "VP_source=" + GetWavesDataFolder(source, 2) + ";VP_kind=LEET_peak;"
-	if(WhichListItem(fitname, TraceNameList("", ";", 1)) < 0)
-		AppendToGraph fit
+	Note/K fit, "VP_source=" + GetWavesDataFolder(source, 2) + ";VP_kind=LEET_peak;VP_output=fit_curve;"
+	string graph    = WinName(0, 1)
+	string fitTrace = VP_TraceOfWave(graph, fit)
+	if(strlen(fitTrace) == 0)
+		AppendToGraph/W=$graph fit
+		fitTrace = VP_TraceOfWave(graph, fit)
 	endif
-	ModifyGraph rgb($fitname)=(65535, 0, 0), hideTrace($fitname)=0
-	SetWindow $(WinName(0, 1)), hook(VP_snap)=VP_CursorSnapHook
+	if(strlen(fitTrace))
+		ModifyGraph/W=$graph rgb($fitTrace)=(65535, 0, 0), hideTrace($fitTrace)=0
+	endif
+	SetWindow $graph, hook(VP_snap)=VP_CursorSnapHook
 	Calc_Evac_VP()
 	return 0
 End
@@ -1375,7 +1450,10 @@ Function PopMenuProc_bandpass_VP(string ctrlName, variable popNum, string popStr
 
 	NVAR type_bandpass = root:Macro_VP:type_bandpass_filter
 	type_bandpass = popNum
-	Calc_Evac_VP()
+	WAVE/Z W_coef = root:Macro_VP:W_coef_Epeak_LEET_der
+	if(WaveExists(W_coef) && numpnts(W_coef) >= 3 && numtype(W_coef[2]) == 0)
+		Calc_Evac_VP()
+	endif
 End
 
 Function ButtonProc_draw_Evac_VP(string ctrlName) : ButtonControl
@@ -1385,16 +1463,38 @@ End
 
 Function draw_line_Evac_VP()
 
-	NVAR type_bandpass = root:Macro_VP:type_bandpass_filter
-	NVAR Evac_LEET_der = root:Macro_VP:Evac_LEET_der
-	WAVE W_coef        = root:Macro_VP:W_coef_Epeak_LEET_der
+	NVAR   type_bandpass        = root:Macro_VP:type_bandpass_filter
+	NVAR   Evac_LEET_der        = root:Macro_VP:Evac_LEET_der
+	WAVE/Z W_coef               = root:Macro_VP:W_coef_Epeak_LEET_der
+	string name_of_targetwindow = stringfromlist(0, winlist("*", ";", "win:1"))
+	if(strlen(name_of_targetwindow) == 0)
+		Abort "Open the LEET graph first."
+	endif
+	if(!WaveExists(W_coef) || numpnts(W_coef) < 3 || numtype(W_coef[2]) || numtype(Evac_LEET_der))
+		Abort "Fit E_peak of LEET(der) before drawing E_vac."
+	endif
+	WAVE/Z csrA = CsrWaveRef(A, name_of_targetwindow)
+	if(!WaveExists(csrA))
+		Abort "Place cursor A on the LEET(der) trace before drawing E_vac."
+	endif
 
-	variable Y_min                = wavemin(CsrWaveRef(A))
-	variable Y_max                = wavemax(CsrWaveRef(A)) * 2
-	variable X_min                = W_coef[2]
-	variable X_max                = Evac_LEET_der
-	string   name_of_targetwindow = stringfromlist(0, winlist("*", ";", "win:1"))
-	ModifyGraph hideTrace[3]=1
+	variable Y_max  = wavemax(csrA) * 2
+	variable X_min  = W_coef[2]
+	variable X_max  = Evac_LEET_der
+	string   traces = TraceNameList(name_of_targetwindow, ";", 1)
+	variable hidFit = 0
+	variable ti
+	for(ti = 0; ti < ItemsInList(traces); ti += 1)
+		string tr = StringFromList(ti, traces)
+		WAVE/Z tw = TraceNameToWaveRef(name_of_targetwindow, tr)
+		if(WaveExists(tw) && cmpstr(StringByKey("VP_kind", note(tw), "=", ";"), "LEET_peak") == 0)
+			ModifyGraph/W=$(name_of_targetwindow) hideTrace($tr)=1
+			hidFit = 1
+		endif
+	endfor
+	if(!hidFit && ItemsInList(traces) > 3)
+		ModifyGraph/W=$(name_of_targetwindow) hideTrace[3]=1
+	endif
 	DrawAction/W=$(name_of_targetwindow) delete
 	// Drawing needs no tool palette; showing it shifted the window sideways.
 
@@ -1404,7 +1504,6 @@ Function draw_line_Evac_VP()
 	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=prel, dash=3
 	DrawLine/W=$(name_of_targetwindow) X_min, 0.17, X_min, 1
 
-	SetDrawEnv/W=$(name_of_targetwindow) textrot=-90
 	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=prel, textyjust=1, textrot=-90, fsize=11
 
 	string text_for_Evac = "  Vacuum level (" + num2str_for_VP(round(Evac_LEET_der * 100) * 0.01, "%.2f") + " eV)"
@@ -1420,29 +1519,41 @@ Function draw_line_Evac_VP()
 	variable X_graph_max  = get_max_value_of_axis(0)
 	variable X_graph_max2 = Evac_LEET_der + 0.5
 	if(X_graph_max > X_graph_max2)
-		SetAxis bottom, *, X_graph_max
+		SetAxis/W=$(name_of_targetwindow) bottom, *, X_graph_max
 	else
-		SetAxis bottom, *, X_graph_max2
+		SetAxis/W=$(name_of_targetwindow) bottom, *, X_graph_max2
 	endif
 End
 
 Function convert_Vbias_to_Evac_and_draw_graph(variable order_of_waves)
 
-	NVAR   Evac_LEET_der = root:Macro_VP:Evac_LEET_der
-	string name_of_Yaxis = StringFromList(order_of_waves, traceNameList("", ";", 1 + 4), ";")
+	NVAR Evac_LEET_der = root:Macro_VP:Evac_LEET_der
+	if(numtype(Evac_LEET_der))
+		Abort "A finite E_vac value is required before converting V_bias to E_vac."
+	endif
+	if(strlen(WinName(0, 1)) == 0)
+		Abort "Open the LEIPS spectrum graph first."
+	endif
+	string traces = traceNameList("", ";", 1 + 4)
+	if(order_of_waves < 0 || order_of_waves >= ItemsInList(traces))
+		Abort "Selected LEIPS trace order is out of range for the top graph."
+	endif
+	string name_of_Yaxis = StringFromList(order_of_waves, traces, ";")
 
-	WAVE wave_Y_axis = TraceNameToWaveRef("", name_of_Yaxis)
+	WAVE/Z wave_Y_axis = TraceNameToWaveRef("", name_of_Yaxis)
+	if(!WaveExists(wave_Y_axis))
+		Abort "Selected LEIPS trace could not be found on the top graph."
+	endif
 
 	WAVE/Z wave_X_axis = XWaveRefFromTrace("", name_of_Yaxis)
 	if(!WaveExists(wave_X_axis))
 		Abort "Selected spectrum has no explicit X wave."
 	endif
-	string name_of_X_axis = GetWavesDataFolder(wave_X_axis, 2)
+	DFREF  xFolder               = GetWavesDataFolderDFR(wave_X_axis)
+	string name_of_X_axis_vsEvac = VP_SuffixedName(NameOfWave(wave_X_axis), "_vsEvac")
+	duplicate/O wave_X_axis, xFolder:$name_of_X_axis_vsEvac
 
-	string name_of_X_axis_vsEvac = name_of_X_axis + "_vsEvac"
-	duplicate/O wave_X_axis, $(name_of_X_axis_vsEvac)
-
-	WAVE wave_of_X_axis_vsEvac = $(name_of_X_axis_vsEvac)
+	WAVE wave_of_X_axis_vsEvac = xFolder:$name_of_X_axis_vsEvac
 
 	wave_of_X_axis_vsEvac *= -1
 	wave_of_X_axis_vsEvac += Evac_LEET_der
@@ -1454,7 +1565,7 @@ Function convert_Vbias_to_Evac_and_draw_graph(variable order_of_waves)
 	graph_style_LEET_VP()
 	Label bottom, "\\Z16\\f01Energy from \\f03E\\B\\Z16\\f01vac.\\M\\Z16\\f01 / eV"
 	SetAxis/A/R bottom
-	TextBox/C/N=text0/F=0/A=LC/X=3.00/Y=40.00 "\f01LEIPS"
+	TextBox/C/N=text0/F=0/A=LC/X=3.00/Y=40.00 "\\f01LEIPS"
 	SetWindow kwTopWin, userdata(VP_role)="LEIPS"
 End
 
@@ -1502,9 +1613,13 @@ End
 
 Function draw_UPSLEIPS_graph()
 
-	NVAR     EF_minus_EVBM_UPSLEIPS = root:Macro_VP:EF_minus_EVBM_UPSLEIPS
-	NVAR     IP_UPSLEIPS            = root:Macro_VP:IP_UPSLEIPS
-	variable value_of_shift         = EF_minus_EVBM_UPSLEIPS - IP_UPSLEIPS
+	NVAR EF_minus_EVBM_UPSLEIPS = root:Macro_VP:EF_minus_EVBM_UPSLEIPS
+	NVAR IP_UPSLEIPS            = root:Macro_VP:IP_UPSLEIPS
+	NVAR EA_UPSLEIPS            = root:Macro_VP:EA_UPSLEIPS
+	if(numtype(EF_minus_EVBM_UPSLEIPS) || numtype(IP_UPSLEIPS) || numtype(EA_UPSLEIPS))
+		Abort "Enter finite E_F - E_VBM, IP, and EA values before creating the UPS-LEIPS graph."
+	endif
+	variable value_of_shift = EF_minus_EVBM_UPSLEIPS - IP_UPSLEIPS
 
 	// Graphs linked in tabs ① and ③; without both links, the last two clicked graphs.
 	string name_of_graph_LEIPS = VP_TabGraph(2)
@@ -1519,22 +1634,34 @@ Function draw_UPSLEIPS_graph()
 	print name_of_graph_LEIPS; print name_of_graph_VB
 
 	string Y_wave_name_VB = stringfromlist(0, traceNameList(name_of_graph_VB, ";", 1))
-	WAVE   wave_Y_VB      = TraceNameToWaveRef(name_of_graph_VB, Y_wave_name_VB)
-	WAVE   wave_X_VB      = XWaveRefFromTrace(name_of_graph_VB, Y_wave_name_VB)
+	WAVE/Z wave_Y_VB      = TraceNameToWaveRef(name_of_graph_VB, Y_wave_name_VB)
+	WAVE/Z wave_X_VB      = XWaveRefFromTrace(name_of_graph_VB, Y_wave_name_VB)
+	if(!WaveExists(wave_Y_VB))
+		Abort "The VB graph has no spectrum trace."
+	endif
 
 	string Y_wave_name_LEIPS = stringfromlist(0, traceNameList(name_of_graph_LEIPS, ";", 1))
-	WAVE   wave_Y_LEIPS      = TraceNameToWaveRef(name_of_graph_LEIPS, Y_wave_name_LEIPS)
-	WAVE   wave_X_LEIPS      = XWaveRefFromTrace(name_of_graph_LEIPS, Y_wave_name_LEIPS)
+	WAVE/Z wave_Y_LEIPS      = TraceNameToWaveRef(name_of_graph_LEIPS, Y_wave_name_LEIPS)
+	WAVE/Z wave_X_LEIPS      = XWaveRefFromTrace(name_of_graph_LEIPS, Y_wave_name_LEIPS)
+	if(!WaveExists(wave_Y_LEIPS) || !WaveExists(wave_X_LEIPS))
+		Abort "The LEIPS graph must have a trace with an explicit X wave."
+	endif
 
-	Duplicate/O wave_X_LEIPS, $(GetWavesDataFolder(wave_X_LEIPS, 2) + "_UPSLEIPS")
-	WAVE wave_X_UPSLEIPS = $(GetWavesDataFolder(wave_X_LEIPS, 2) + "_UPSLEIPS")
+	DFREF  leipsFolder = GetWavesDataFolderDFR(wave_X_LEIPS)
+	string shiftedName = VP_SuffixedName(NameOfWave(wave_X_LEIPS), "_UPSLEIPS")
+	Duplicate/O wave_X_LEIPS, leipsFolder:$shiftedName
+	WAVE wave_X_UPSLEIPS = leipsFolder:$shiftedName
 	wave_X_UPSLEIPS += value_of_shift
 
 	string graph = UniqueName("UPSLEIPS", 6, 0)
 	STRUCT Rect slot
 	VP_GraphSlot(0, 3, slot)
 	Display/N=$graph/W=(slot.left, slot.top, slot.left + 566, slot.top + 458)
-	appendtograph wave_Y_VB vs wave_X_VB
+	if(WaveExists(wave_X_VB))
+		appendtograph wave_Y_VB vs wave_X_VB
+	else
+		appendtograph wave_Y_VB
+	endif
 	appendtograph/R wave_Y_LEIPS vs wave_X_UPSLEIPS
 	string traces     = TraceNameList(graph, ";", 1)
 	string upsTrace   = StringFromList(0, traces)
@@ -1609,6 +1736,9 @@ Function VP_DrawUPSLEIPSLines(string name_of_targetwindow)
 	if(WinType(name_of_targetwindow) != 1)
 		return -1
 	endif
+	if(numtype(EF_minus_EVBM_UPSLEIPS) || numtype(IP_UPSLEIPS) || numtype(EA_UPSLEIPS))
+		return -1
+	endif
 	SetDrawLayer/W=$(name_of_targetwindow)/K ProgFront
 
 	//Evac
@@ -1650,7 +1780,7 @@ Function VP_DrawUPSLEIPSLines(string name_of_targetwindow)
 	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=prel, arrow=3
 	DrawLine/W=$(name_of_targetwindow) EF_minus_EVBM_UPSLEIPS, 0.5, EA_UPS, 0.5
 	SetDrawEnv/W=$(name_of_targetwindow) xcoord=bottom, ycoord=prel, textxjust=1, fsize=11
-	DrawText/W=$(name_of_targetwindow) (EF_minus_EVBM_UPSLEIPS + EA_UPS) / 2, 0.49, "\f02E\B\f00g\M= " + num2str_for_VP(round((IP_UPSLEIPS - EA_UPSLEIPS) * 100) * 0.01, "%.2f") + " eV"
+	DrawText/W=$(name_of_targetwindow) (EF_minus_EVBM_UPSLEIPS + EA_UPS) / 2, 0.49, "\\f02E\\B\\f00g\\M= " + num2str_for_VP(round((IP_UPSLEIPS - EA_UPSLEIPS) * 100) * 0.01, "%.2f") + " eV"
 	SetDrawLayer/W=$(name_of_targetwindow) UserFront
 	return 0
 End
@@ -1668,7 +1798,10 @@ Function VP_InitUPSLEIPSGlobals()
 	endfor
 	SVAR/Z graph = root:Macro_VP:UPSLEIPS_graph
 	if(!SVAR_Exists(graph))
-		string/G root:Macro_VP:UPSLEIPS_graph  = ""
+		string/G root:Macro_VP:UPSLEIPS_graph = ""
+	endif
+	SVAR/Z status = root:Macro_VP:UPSLEIPS_status
+	if(!SVAR_Exists(status))
 		string/G root:Macro_VP:UPSLEIPS_status = "No UPS–LEIPS graph yet."
 	endif
 End
@@ -1947,11 +2080,17 @@ End
 Function load_waves_from_a_pxp()
 
 	string fileList_VP = get_a_filepath_VP(".pxp")
+	if(strlen(fileList_VP) == 0)
+		return -1
+	endif
 
 	variable index       = 0
 	string   a_file_path = Stringfromlist(index, fileList_VP)
 	string   file_name   = a_file_path
 	format_filename_VP(file_name)
+	if(strlen(file_name) == 0)
+		return -1
+	endif
 
 	setdatafolder root:
 
@@ -1981,7 +2120,7 @@ Function/S get_a_filepath_VP(string fileFilters)
 	variable a
 
 	OPEN/D/R/F=fileFilters/Z=2 a
-	if(V_flag != 0)
+	if(V_flag != 0 || strlen(S_fileName) == 0)
 		return ""
 	endif
 	string Filename = S_fileName
@@ -2000,8 +2139,7 @@ Function make_create_macro_text_all(string output_textwave_name)
 	string   current_graph = ""
 	variable num_of_graph  = itemsinlist(graph_list)
 	make/O/T/N=0 $(output_textwave_name)
-	WAVE     output_wave = $(output_textwave_name)
-	string   text_buff   = ""
+	WAVE/T   output_wave = $(output_textwave_name)
 	variable index       = 0
 	for(index = 0; index < num_of_graph; index++)
 
@@ -2013,7 +2151,7 @@ End
 Function make_a_create_macro_text(string graph_name, string output_textwave_name, string folder_name)
 
 	make/O/T/N=0 $(output_textwave_name)
-	WAVE output_wave = $(output_textwave_name)
+	WAVE/T output_wave = $(output_textwave_name)
 	make_create_macro_base(graph_name, output_wave)
 End
 
@@ -2027,33 +2165,33 @@ End
 
 Function str_to_textwave(string text_str, WAVE/T output_text_wave, string splitchar)
 
-	variable index          = 20
-	variable index_before   = 0
-	string   char_buf       = ""
-	variable length_of_wave = 0
-	variable written_count  = 0
-
-	variable buffer_length = 10
-
 	variable length_of_str = strlen(text_str)
-	string   current_char  = ""
-
-	for(index = 0; index < length_of_str; index++)
-		current_char = text_str[index, index]
-		if(cmpstr(text_str[index, index], splitchar) == 0)
-
-			if(mod(written_count, buffer_length) == 0)
-				insertpoints written_count, buffer_length, output_text_wave
-			endif
-			output_text_wave[written_count] = text_str[index_before, index - 1]
-			index_before                    = index + 1
-			written_count++
+	if(length_of_str == 0 || strlen(splitchar) == 0)
+		return 0
+	endif
+	variable start        = numpnts(output_text_wave)
+	variable written      = 0
+	variable index_before = 0
+	variable pos          = 0
+	variable step         = strlen(splitchar)
+	for(;;)
+		pos = strsearch(text_str, splitchar, index_before)
+		if(pos < 0)
+			break
 		endif
-
+		Redimension/N=(start + written + 1) output_text_wave
+		if(pos > index_before)
+			output_text_wave[start + written] = text_str[index_before, pos - 1]
+		else
+			output_text_wave[start + written] = ""
+		endif
+		written     += 1
+		index_before = pos + step
 	endfor
-
-	variable quotient = (written_count - mod(written_count, buffer_length)) / buffer_length
-	deletepoints written_count, (quotient + 1) * buffer_length - written_count, output_text_wave
+	if(index_before < length_of_str)
+		Redimension/N=(start + written + 1) output_text_wave
+		output_text_wave[start + written] = text_str[index_before, length_of_str - 1]
+	endif
 End
 
 Function initialize_UPS_analysis_VP()
@@ -2112,7 +2250,7 @@ Function make_graph_Ecutoff_vs_Bias(WAVE wave_y, WAVE wave_x)
 	Label left, "Binding energy  of \\f02E\\B\\f00cut-off\\M / eV"
 	Label bottom, "Applied Bias\\f02 E\\B\\f00bias\\M / V"
 	SetAxis left, *, 20
-	SetAxis bottom - 12, 0
+	SetAxis bottom, -12, 0
 	TextBox/C/N=text_sample_name/F=0/B=1/A=LC/X=5.00/Y=40.00 Svar_sample_name
 End
 
@@ -2132,7 +2270,7 @@ Function make_graph_EVBM_vs_Bias(WAVE wave_y, WAVE wave_x)
 	Label left, "Binding energy of \\f02E\\B\\f00VBM\\M / eV"
 	Label bottom, "Applied Bias\\f02 E\\B\\f00bias\\M / V"
 	SetAxis left, *, *
-	SetAxis bottom - 12, 2
+	SetAxis bottom, -12, 2
 	TextBox/C/N=text_sample_name/F=0/B=1/A=LC/X=5.00/Y=40.00 Svar_sample_name
 End
 
@@ -2151,7 +2289,7 @@ Function make_graph_IP_vs_Bias(WAVE wave_y, WAVE wave_x)
 	Label left, "Ionization potential (IP) / eV"
 	Label bottom, "Applied Bias\\f02 E\\B\\f00bias\\M / V"
 	SetAxis left, 2, 10
-	SetAxis bottom - 12, 2
+	SetAxis bottom, -12, 2
 	TextBox/C/N=text_sample_name/F=0/B=1/A=LC/X=5.00/Y=40.00 Svar_sample_name
 End
 
@@ -2205,6 +2343,9 @@ End
 
 Function put_cursor_for_VB_fitting()
 
+	if(strlen(WinName(0, 1)) == 0)
+		Abort "Open a spectrum graph first."
+	endif
 	showinfo/CP={0, 1}
 	VP_PlaceCursor("A", 0, 900)
 	VP_PlaceCursor("B", 0, 960)
@@ -2214,6 +2355,9 @@ End
 
 Function put_cursor_for_IP_fitting()
 
+	if(strlen(WinName(0, 1)) == 0)
+		Abort "Open a spectrum graph first."
+	endif
 	showinfo/CP={0, 1, 2, 3}
 	VP_PlaceCursor("A", 0, 1800)
 	VP_PlaceCursor("B", 0, 1900)
@@ -2227,6 +2371,9 @@ End
 
 Function put_cursor_for_REELS_fitting()
 
+	if(strlen(WinName(0, 1)) == 0)
+		Abort "Open a spectrum graph first."
+	endif
 	showinfo/CP={0, 1}
 	VP_PlaceCursor("A", 0, 242)
 	VP_PlaceCursor("B", 0, 232)
@@ -2236,6 +2383,9 @@ End
 
 Function put_cursor_for_LEIPS_fitting()
 
+	if(strlen(WinName(0, 1)) == 0)
+		Abort "Open a spectrum graph first."
+	endif
 	showinfo/CP={0, 1}
 	VP_PlaceCursor("A", 0, 100)
 	VP_PlaceCursor("B", 0, 130)
@@ -2266,9 +2416,12 @@ End
 
 Function ButtonProc_for_REELS_style(string ctrlName) : ButtonControl
 
+	if(strlen(WinName(0, 1)) == 0)
+		Abort "Open the REELS spectrum graph first."
+	endif
 	// E_loss is the default axis; Shift keeps the kinetic-energy style.
 	variable keys = GetKeyState(0)
-	if(keys == 4)
+	if(keys & 4)
 		graph_style_REELS()
 	else
 		change_Ek_to_Eloss_REELS()
@@ -2293,15 +2446,27 @@ End
 
 Function change_Ek_to_Eloss_REELS()
 
+	if(strlen(WinName(0, 1)) == 0)
+		Abort "Open the REELS spectrum graph first."
+	endif
+	string Y_wave_name_REELS = stringfromlist(0, traceNameList("", ";", 1))
+	WAVE/Z wave_Y_REELS      = TraceNameToWaveRef("", Y_wave_name_REELS)
+	WAVE/Z wave_X_REELS      = XWaveRefFromTrace("", Y_wave_name_REELS)
+	if(!WaveExists(wave_Y_REELS) || !WaveExists(wave_X_REELS))
+		Abort "The top graph must have a REELS trace with an explicit X wave."
+	endif
+	if(StringMatch(NameOfWave(wave_X_REELS), "*_Eloss"))
+		Abort "The top graph already uses an E_loss axis."
+	endif
+
 	STRUCT Rect graph_pos
 	calc_graph_position(graph_pos)
 
-	string Y_wave_name_REELS = stringfromlist(0, traceNameList("", ";", 1))
-	WAVE   wave_Y_REELS      = TraceNameToWaveRef("", Y_wave_name_REELS)
-	WAVE   wave_X_REELS      = XWaveRefFromTrace("", Y_wave_name_REELS)
-	duplicate/O wave_X_REELS, $(GetWavesDataFolder(wave_X_REELS, 1) + nameofwave(wave_X_REELS) + "_Eloss")
+	DFREF  xFolder   = GetWavesDataFolderDFR(wave_X_REELS)
+	string elossName = VP_SuffixedName(NameOfWave(wave_X_REELS), "_Eloss")
+	duplicate/O wave_X_REELS, xFolder:$elossName
 
-	WAVE wave_X_VB_loss = $(GetWavesDataFolder(wave_X_REELS, 1) + nameofwave(wave_X_REELS) + "_Eloss")
+	WAVE wave_X_VB_loss = xFolder:$elossName
 
 	wave_X_VB_loss -= 1000
 	wave_X_VB_loss *= -1
@@ -2327,7 +2492,12 @@ Constant VP_GRAPH_COLUMNS = 4
 
 Function calc_graph_position(STRUCT Rect &graph_pos)
 
-	NVAR count_of_plot = root:Macro_VP:plotn
+	NewDataFolder/O root:Macro_VP
+	NVAR/Z count_of_plot = root:Macro_VP:plotn
+	if(!NVAR_Exists(count_of_plot))
+		variable/G root:Macro_VP:plotn = 0
+		NVAR       count_of_plot       = root:Macro_VP:plotn
+	endif
 	VP_GraphSlot(mod(count_of_plot, VP_GRAPH_COLUMNS), floor(count_of_plot / VP_GRAPH_COLUMNS), graph_pos)
 	count_of_plot += 1
 End
@@ -2713,8 +2883,8 @@ Function VP_RemoveBias(variable bias)
 	WAVE/T graphs = root:Macro_VP:UPS_bias:Graph_name
 	DeletePoints row, 1, biasW, vbmW, ecutW, ipW, vbmS, ecutS, graphs
 	VP_RefreshIP0()
-	NVAR selected = root:Macro_VP:UPS_bias_V
-	if(abs(selected - bias) < 1e-6)
+	NVAR/Z selected = root:Macro_VP:UPS_bias_V
+	if(NVAR_Exists(selected) && abs(selected - bias) < 1e-6)
 		selected = biasW[min(row, numpnts(biasW) - 1)]
 	endif
 	VP_RefreshBiasDisplay()
@@ -2856,22 +3026,44 @@ Function VP_BiasForGraph(string graph)
 	return NaN
 End
 
-// graph = "" removes the link. A graph belongs to one bias at a time.
+// Removes graph from every tab link and bias row before assigning a new link.
+Function VP_ClearGraphLinks(string graph)
+
+	if(strlen(graph) == 0)
+		return 0
+	endif
+	string keys = "VB_graph;LEIPS_graph;REELS_graph"
+	variable i
+	for(i = 0; i < ItemsInList(keys); i += 1)
+		SVAR/Z link = $("root:Macro_VP:" + StringFromList(i, keys))
+		if(SVAR_Exists(link) && cmpstr(link, graph) == 0)
+			link = ""
+		endif
+	endfor
+	if(WaveExists(root:Macro_VP:UPS_bias:Graph_name))
+		WAVE/T graphs = root:Macro_VP:UPS_bias:Graph_name
+		for(i = 0; i < numpnts(graphs); i += 1)
+			if(cmpstr(graphs[i], graph) == 0)
+				graphs[i] = ""
+			endif
+		endfor
+	endif
+	return 0
+End
+
+// graph = "" removes the link. A graph belongs to one tab or one bias at a time.
 Function VP_LinkBiasGraph(variable bias, string graph)
 
 	variable row = VP_BiasRow(bias, 1)
 	if(row < 0)
 		return -1
 	endif
+	VP_ClearGraphLinks(graph)
 	WAVE/T graphs = root:Macro_VP:UPS_bias:Graph_name
-	variable i
-	for(i = 0; i < numpnts(graphs); i += 1)
-		if(i != row && strlen(graph) && cmpstr(graphs[i], graph) == 0)
-			graphs[i] = ""
-		endif
-	endfor
 	graphs[row] = graph
+	VP_UpdateUPSLEIPSSteps()
 	VP_UpdateLiveHooks()
+	VP_RefreshAnalysisPanels()
 	return 0
 End
 
@@ -2894,7 +3086,11 @@ Function VP_SyncBiasGraphPopup(string win)
 	if(NVAR_Exists(bias))
 		graph = VP_BiasGraph(bias)
 	endif
-	PopupMenu t1_graph, win=$win, mode=1, popvalue=SelectString(strlen(graph) > 0, "(none)", graph)
+	string   graphList = VP_GraphMenuList()
+	string   label     = SelectString(strlen(graph) > 0, "(none)", graph)
+	variable idx       = WhichListItem(label, graphList)
+	variable m         = SelectNumber(idx >= 0, 1, idx + 1)
+	PopupMenu t1_graph, win=$win, mode=m, popvalue=label
 	return 1
 End
 
@@ -2982,6 +3178,7 @@ Function VP_LinkTabGraph(variable tab, string graph)
 	if(strlen(key) == 0)
 		return -1
 	endif
+	VP_ClearGraphLinks(graph)
 	string/G $("root:Macro_VP:" + key) = graph
 	VP_UpdateUPSLEIPSSteps()
 	VP_UpdateLiveHooks()
@@ -2999,15 +3196,19 @@ End
 
 Function VP_SyncTabGraphPopups(string win)
 
-	string controls = "t0_graph;t2_graph;t4_graph"
-	string control, graph
-	variable i
+	string controls  = "t0_graph;t2_graph;t4_graph"
+	string graphList = VP_GraphMenuList()
+	string control, graph, label
+	variable i, idx, m
 	for(i = 0; i < ItemsInList(controls); i += 1)
 		control = StringFromList(i, controls)
 		ControlInfo/W=$win $control
 		if(V_flag != 0)
 			graph = VP_TabGraph(str2num(control[1]))
-			PopupMenu $control, win=$win, mode=1, popvalue=SelectString(strlen(graph) > 0, "(none)", graph)
+			label = SelectString(strlen(graph) > 0, "(none)", graph)
+			idx   = WhichListItem(label, graphList)
+			m     = SelectNumber(idx >= 0, 1, idx + 1)
+			PopupMenu $control, win=$win, mode=m, popvalue=label
 		endif
 	endfor
 	VP_SyncBiasGraphPopup(win)
@@ -3090,8 +3291,42 @@ Function VP_IsSpectrumGraph(string graph)
 	return cmpstr(GetUserData(graph, "", "VP_UPSLEIPS"), "1") != 0
 End
 
-// Refits the pair of the moved cursor and recalculates the result of the open tab:
-// ① 0 V VBM, ② VBM / cut-off / IP of the bias, ③ EA, REELS band gap.
+// Returns the tab owning graph (0=VB, 1=bias, 2=LEIPS, 4=REELS), or -1 if unlinked.
+Function VP_LinkedTabForGraph(string graph)
+
+	if(strlen(graph) == 0)
+		return -1
+	endif
+	if(cmpstr(VP_TabGraph(0), graph) == 0)
+		return 0
+	endif
+	if(numtype(VP_BiasForGraph(graph)) == 0)
+		return 1
+	endif
+	if(cmpstr(VP_TabGraph(2), graph) == 0)
+		return 2
+	endif
+	if(cmpstr(VP_TabGraph(4), graph) == 0)
+		return 4
+	endif
+	return -1
+End
+
+// True when at least one cut-off cursor (E-H) is placed on graph.
+Function VP_HasCutoffCursors(string graph)
+
+	string names = "E;F;G;H"
+	variable i
+	for(i = 0; i < ItemsInList(names); i += 1)
+		if(strlen(CsrInfo($(StringFromList(i, names)), graph)) > 0)
+			return 1
+		endif
+	endfor
+	return 0
+End
+
+// Refits the pair of the moved cursor and recalculates the result for the graph's link
+// (or the open tab when unlinked): ① 0 V VBM, ② bias VBM / cut-off / IP, ③ EA, REELS Eg.
 // Incomplete states (a missing cursor or background) are skipped without dialogs.
 Function VP_LiveFit(string graph, string cursorName)
 
@@ -3100,8 +3335,19 @@ Function VP_LiveFit(string graph, string cursorName)
 		return 0
 	endif
 	variable pair = floor(WhichListItem(cursorName, "A;B;C;D;E;F;G;H") / 2)
-	variable tab  = NumVarOrDefault("root:Macro_VP:VP_panel_tab", 1)
-	if(pair < 0 || (tab != 1 && pair > 1) || tab == 3)
+	if(pair < 0)
+		return 0
+	endif
+	variable ownerTab = VP_LinkedTabForGraph(graph)
+	variable tab      = (ownerTab >= 0) ? ownerTab : NumVarOrDefault("root:Macro_VP:VP_panel_tab", 1)
+	if(ownerTab < 0 && VP_IsLEETGraph(graph))
+		return VP_LiveFitLEETPeak(pair)
+	endif
+	if((tab != 1 && pair > 1) || tab == 3)
+		return 0
+	endif
+	// REELS background (cursors C/D) is fitted manually (supports Shift+flat) and not live-updated.
+	if(tab == 4 && pair != 0)
 		return 0
 	endif
 	string linked = VP_TabGraph(tab)
@@ -3123,6 +3369,15 @@ Function VP_LiveFit(string graph, string cursorName)
 		if(numtype(bias))
 			NVAR/Z selected = root:Macro_VP:UPS_bias_V
 			if(!NVAR_Exists(selected) || VP_BiasRow(selected, 0) < 0)
+				return 0
+			endif
+			// Do not overwrite a bias linked to another graph, or hijack a graph without cut-off cursors (e.g. 0 V VB).
+			string selectedGraph = VP_BiasGraph(selected)
+			if(strlen(selectedGraph) && cmpstr(selectedGraph, graph) != 0)
+				return 0
+			endif
+			string role = GetUserData(graph, "", "VP_role")
+			if(cmpstr(role, "LEET") == 0 || cmpstr(role, "LEIPS") == 0 || !VP_HasCutoffCursors(graph))
 				return 0
 			endif
 			bias = selected
@@ -3385,7 +3640,12 @@ Function VP_DrawBiasGraph(string graph, WAVE values, WAVE result, variable kind)
 	string   name    = NameOfWave(values)
 	string   fitName = "fit_" + name
 	variable xmax    = SelectNumber(kind == 1, 2, 0)
-	variable xmin    = min(-12, floor(WaveMin(biasW)) - 1)
+	variable minVal  = WaveMin(biasW)
+	variable maxVal  = WaveMax(biasW)
+	variable xmin    = numtype(minVal) ? -12 : min(-12, floor(minVal) - 1)
+	if(numtype(maxVal) == 0)
+		xmax = max(xmax, ceil(maxVal) + 1)
+	endif
 	Make/O/D/N=2 folder:$fitName
 	WAVE fit = folder:$fitName
 	SetScale/I x, xmin, xmax, "V", fit
@@ -3395,12 +3655,12 @@ Function VP_DrawBiasGraph(string graph, WAVE values, WAVE result, variable kind)
 	string titles = "E_cut-off vs bias;E_VBM vs bias;IP vs bias"
 	Display/N=$graph/W=(slot.left, slot.top, slot.right, slot.bottom) values vs biasW as StringFromList(kind - 1, titles)
 	AppendToGraph fit
+	if(kind == 2)
+		VP_SyncVBM0Marker()
+	endif
 	ModifyGraph margin(left)=48, margin(bottom)=42, expand=-1, gfSize=13, width=226.772
 	ModifyGraph height=170.079
-	ModifyGraph mode($name)=3, marker($name)=SelectNumber(kind == 2, 19, 16)
-	if(kind == 2)
-		ModifyGraph msize($name)=3
-	endif
+	ModifyGraph mode($name)=3, marker($name)=19
 	ModifyGraph tick=2, mirror=1, nticks=10
 	Label bottom, "Applied Bias\\f02 E\\B\\f00bias\\M / V"
 	switch(kind)
@@ -3428,12 +3688,26 @@ End
 // Fit line and "y = ax + b eV" of an existing bias graph; the window and its axes are kept.
 Function VP_SetBiasFit(string graph, WAVE values, WAVE result)
 
-	WAVE/Z fit = $("root:Macro_VP:UPS_bias:fit_" + NameOfWave(values))
+	WAVE/Z fit   = $("root:Macro_VP:UPS_bias:fit_" + NameOfWave(values))
+	WAVE/Z biasW = root:Macro_VP:UPS_bias:Bias_V
 	if(WaveExists(fit))
+		if(WaveExists(biasW) && numpnts(biasW) > 0)
+			variable curLo  = pnt2x(fit, 0)
+			variable curHi  = pnt2x(fit, numpnts(fit) - 1)
+			variable minVal = WaveMin(biasW)
+			variable maxVal = WaveMax(biasW)
+			if(numtype(minVal) == 0 && numtype(maxVal) == 0)
+				variable newLo = min(curLo, floor(minVal) - 1)
+				variable newHi = max(curHi, ceil(maxVal) + 1)
+				if(newLo < curLo || newHi > curHi)
+					SetScale/I x, newLo, newHi, "V", fit
+				endif
+			endif
+		endif
 		fit = numtype(result[1]) ? NaN : (result[0] + result[1] * x)
 	endif
 	if(numtype(result[1]))
-		if(strlen(AnnotationInfo(graph, "text_fit")))
+		if(WhichListItem("text_fit", AnnotationList(graph)) >= 0)
 			TextBox/W=$graph/K/N=text_fit
 		endif
 		return 0
@@ -3441,6 +3715,46 @@ Function VP_SetBiasFit(string graph, WAVE values, WAVE result)
 	string text = "y = " + num2str_for_VP(result[1], "%.3f") + "x " + SelectString(result[0] < 0, "+ ", "- ") + num2str_for_VP(abs(result[0]), "%.3f") + " eV"
 	TextBox/W=$graph/C/N=text_fit/F=0/A=MC/X=9.25/Y=-32.94 text
 	return 1
+End
+
+// Keeps the 1-point 0 V VB marker wave in sync with VBM_0V (NaN when unset).
+// Plotted on VP_VBM_vs_bias as a separate trace and never included in the linear fit.
+Function VP_SyncVBM0Marker()
+
+	NewDataFolder/O root:Macro_VP
+	NewDataFolder/O root:Macro_VP:UPS_bias
+	if(!WaveExists(root:Macro_VP:UPS_bias:Bias_0V))
+		Make/D/N=1 root:Macro_VP:UPS_bias:Bias_0V = 0
+	endif
+	if(!WaveExists(root:Macro_VP:UPS_bias:EVBM_0V_bias))
+		Make/D/N=1 root:Macro_VP:UPS_bias:EVBM_0V_bias = NaN
+	endif
+	WAVE bias0W = root:Macro_VP:UPS_bias:Bias_0V
+	WAVE vbm0W  = root:Macro_VP:UPS_bias:EVBM_0V_bias
+	if(numpnts(bias0W) != 1)
+		Redimension/N=1 bias0W
+	endif
+	if(numpnts(vbm0W) != 1)
+		Redimension/N=1 vbm0W
+	endif
+	bias0W[0] = 0
+	if(VP_VBM0Ready())
+		NVAR vbm0 = root:Macro_VP:VBM_0V
+		vbm0W[0] = vbm0
+	else
+		vbm0W[0] = NaN
+	endif
+	if(WinType("VP_VBM_vs_bias") == 1)
+		string trace = VP_TraceOfWave("VP_VBM_vs_bias", vbm0W)
+		if(strlen(trace) == 0)
+			AppendToGraph/W=VP_VBM_vs_bias vbm0W vs bias0W
+			trace = VP_TraceOfWave("VP_VBM_vs_bias", vbm0W)
+		endif
+		if(strlen(trace))
+			ModifyGraph/W=VP_VBM_vs_bias mode($trace)=3, marker($trace)=5, opaque($trace)=1, msize($trace)=4, rgb($trace)=(1, 16019, 65535)
+		endif
+	endif
+	return 0
 End
 
 // Called whenever the bias table changes: open bias graphs follow without being redrawn.
@@ -3461,6 +3775,7 @@ Function VP_UpdateBiasGraphs()
 	if(WinType("VP_VBM_vs_bias") == 1)
 		VP_LinearExtrapolate(vbmW, biasW, result)
 		VP_SetBiasFit("VP_VBM_vs_bias", vbmW, result)
+		VP_SyncVBM0Marker()
 	endif
 	if(WinType("VP_IP_vs_bias") == 1)
 		VP_LinearExtrapolate(ipW, biasW, result)
@@ -3509,6 +3824,7 @@ Function VP_CalcVBM0([variable quiet])
 	variable/G root:Macro_VP:VP_VBM0_valid = 1
 	string/G   root:Macro_VP:VBM_0V_source = source
 	VP_LinkTopGraphIfNone(0)
+	VP_SyncVBM0Marker()
 	VP_AutoFillUPSLEIPS()
 End
 
@@ -3708,7 +4024,7 @@ End
 // occupied side is lower KE than EF, so intensity drops at high KE.
 Function EFStep_KE(WAVE w, variable x) : FitFunc
 
-	variable sigma    = abs(w[4])
+	variable sigma    = max(abs(w[4]), 1e-12)
 	variable bg       = w[0] + w[1] * (x - w[3])
 	variable stepPart = 0.5 * w[2] * erfc((x - w[3]) / (sqrt(2) * sigma))
 
@@ -3719,7 +4035,7 @@ End
 // occupied side is higher BE than EF, so intensity rises at high BE.
 Function EFStep_BE(WAVE w, variable x) : FitFunc
 
-	variable sigma    = abs(w[4])
+	variable sigma    = max(abs(w[4]), 1e-12)
 	variable bg       = w[0] + w[1] * (x - w[3])
 	variable stepPart = 0.5 * w[2] * erfc(-(x - w[3]) / (sqrt(2) * sigma))
 
@@ -3737,9 +4053,6 @@ Function FitEF_KE_AB(string name_savedata, string name_of_coef, variable hv)
 	endif
 	DFREF data_folder
 
-	string wavelist_in_current_graph = TraceNameList("", ";", 1)
-	wavelist_in_current_graph = ReplaceString("'", wavelist_in_current_graph, "")
-
 	WAVE/Z Ywave  = CsrWaveRef(A)
 	WAVE/Z YwaveB = CsrWaveRef(B)
 
@@ -3749,6 +4062,9 @@ Function FitEF_KE_AB(string name_savedata, string name_of_coef, variable hv)
 
 	if(!WaveRefsEqual(Ywave, YwaveB))
 		Abort "Cursor A and B must be placed on the same wave."
+	endif
+	if(cmpstr(StringByKey("VP_output", note(Ywave), "=", ";"), "fit_curve") == 0)
+		Abort "The cursors are on a fit curve. Put them on the measured spectrum."
 	endif
 
 	data_folder = GetWavesDataFolderDFR(Ywave)
@@ -3807,18 +4123,28 @@ Function FitEF_KE_AB(string name_savedata, string name_of_coef, variable hv)
 	Duplicate/O wave_coef, data_folder:$(name_of_coef)
 	Note/K data_folder:$(name_of_coef), "VP_source=" + GetWavesDataFolder(Ywave, 2) + ";VP_kind=FitEF_KE_AB;"
 	variable nFit = 400
-	Make/D/O/N=(nFit) data_folder:$(name_savedata)
-	Make/D/O/N=(nFit) data_folder:$(name_savedata + "_x")
+	string   fitY = VP_SuffixedName(name_savedata, "")
+	if(strlen(fitY) > 253)
+		fitY = fitY[0, 252]
+	endif
+	string fitX = fitY + "_x"
+	Make/D/O/N=(nFit) data_folder:$(fitY)
+	Make/D/O/N=(nFit) data_folder:$(fitX)
 
-	WAVE wave_fit   = data_folder:$(name_savedata)
-	WAVE wave_fit_x = data_folder:$(name_savedata + "_x")
+	WAVE wave_fit   = data_folder:$(fitY)
+	WAVE wave_fit_x = data_folder:$(fitX)
 
 	wave_fit_x = xMin + p * (xMax - xMin) / (nFit - 1)
 	wave_fit   = EFStep_KE(wave_coef, wave_fit_x[p])
+	Note/K wave_fit, "VP_source=" + GetWavesDataFolder(Ywave, 2) + ";VP_kind=FitEF_KE_AB;VP_output=fit_curve;"
 
-	if(FindListItem(NameOfWave(wave_fit), wavelist_in_current_graph) == -1)
+	string fitTrace = VP_TraceOfWave("", wave_fit)
+	if(strlen(fitTrace) == 0)
 		AppendToGraph wave_fit vs wave_fit_x
-		ModifyGraph rgb($(NameOfWave(wave_fit)))=(1, 16019, 65535)
+		fitTrace = VP_TraceOfWave("", wave_fit)
+		if(strlen(fitTrace))
+			ModifyGraph rgb($fitTrace)=(1, 16019, 65535)
+		endif
 	endif
 
 	variable EFpos       = wave_coef[3]
@@ -3847,9 +4173,6 @@ Function FitEF_BE_AB(string name_savedata, string name_of_coef)
 	endif
 	DFREF data_folder
 
-	string wavelist_in_current_graph = TraceNameList("", ";", 1)
-	wavelist_in_current_graph = ReplaceString("'", wavelist_in_current_graph, "")
-
 	WAVE/Z Ywave  = CsrWaveRef(A)
 	WAVE/Z YwaveB = CsrWaveRef(B)
 
@@ -3859,6 +4182,9 @@ Function FitEF_BE_AB(string name_savedata, string name_of_coef)
 
 	if(!WaveRefsEqual(Ywave, YwaveB))
 		Abort "Cursor A and B must be placed on the same wave."
+	endif
+	if(cmpstr(StringByKey("VP_output", note(Ywave), "=", ";"), "fit_curve") == 0)
+		Abort "The cursors are on a fit curve. Put them on the measured spectrum."
 	endif
 
 	data_folder = GetWavesDataFolderDFR(Ywave)
@@ -3917,18 +4243,28 @@ Function FitEF_BE_AB(string name_savedata, string name_of_coef)
 	Duplicate/O wave_coef, data_folder:$(name_of_coef)
 	Note/K data_folder:$(name_of_coef), "VP_source=" + GetWavesDataFolder(Ywave, 2) + ";VP_kind=FitEF_BE_AB;"
 	variable nFit = 400
-	Make/D/O/N=(nFit) data_folder:$(name_savedata)
-	Make/D/O/N=(nFit) data_folder:$(name_savedata + "_x")
+	string   fitY = VP_SuffixedName(name_savedata, "")
+	if(strlen(fitY) > 253)
+		fitY = fitY[0, 252]
+	endif
+	string fitX = fitY + "_x"
+	Make/D/O/N=(nFit) data_folder:$(fitY)
+	Make/D/O/N=(nFit) data_folder:$(fitX)
 
-	WAVE wave_fit   = data_folder:$(name_savedata)
-	WAVE wave_fit_x = data_folder:$(name_savedata + "_x")
+	WAVE wave_fit   = data_folder:$(fitY)
+	WAVE wave_fit_x = data_folder:$(fitX)
 
 	wave_fit_x = xMin + p * (xMax - xMin) / (nFit - 1)
 	wave_fit   = EFStep_BE(wave_coef, wave_fit_x[p])
+	Note/K wave_fit, "VP_source=" + GetWavesDataFolder(Ywave, 2) + ";VP_kind=FitEF_BE_AB;VP_output=fit_curve;"
 
-	if(FindListItem(NameOfWave(wave_fit), wavelist_in_current_graph) == -1)
+	string fitTrace = VP_TraceOfWave("", wave_fit)
+	if(strlen(fitTrace) == 0)
 		AppendToGraph wave_fit vs wave_fit_x
-		ModifyGraph rgb($(NameOfWave(wave_fit)))=(1, 16019, 65535)
+		fitTrace = VP_TraceOfWave("", wave_fit)
+		if(strlen(fitTrace))
+			ModifyGraph rgb($fitTrace)=(1, 16019, 65535)
+		endif
 	endif
 
 	variable EFpos = wave_coef[3]
@@ -3952,7 +4288,7 @@ Function ButtonProc_FitEF_KE_AB(string ctrlName) : ButtonControl
 	endif
 
 	string baseName = NameOfWave(Ywave)
-	FitEF_KE_AB(baseName + "_EF_fit_KE", "coef_EF_KE", 1486.6)
+	FitEF_KE_AB(VP_SuffixedName(baseName, "_EF_fit_KE"), "coef_EF_KE", 1486.6)
 End
 
 Function ButtonProc_FitEF_BE_AB(string ctrlName) : ButtonControl
@@ -3963,7 +4299,7 @@ Function ButtonProc_FitEF_BE_AB(string ctrlName) : ButtonControl
 	endif
 
 	string baseName = NameOfWave(Ywave)
-	FitEF_BE_AB(baseName + "_EF_fit_BE", "coef_EF_BE")
+	FitEF_BE_AB(VP_SuffixedName(baseName, "_EF_fit_BE"), "coef_EF_BE")
 End
 
 // v8.3.9 safety helpers. One experiment remains one shared analysis.
@@ -4166,7 +4502,7 @@ Function VP_ParseBlocks(WAVE/T rows, WAVE outX, WAVE outY, WAVE/T regions, WAVE 
 				return -1
 			endif
 			x = NaN; y = NaN
-			sscanf line, "%f,%f", x, y
+			sscanf line, "%f , %f", x, y
 			matched = V_flag
 			if(matched != 2 || numtype(x) || numtype(y))
 				return -1
@@ -4228,9 +4564,12 @@ Function VP_ImportBlocks(WAVE/T rows, string prefix, variable derivative, variab
 			else
 				graph_style_LEET_VP()
 			endif
-			TextBox/C/N=text0/F=0/A=LC/X=3/Y=40 "\f01" + element
+			TextBox/C/N=text0/F=0/A=LC/X=3/Y=40 "\\f01" + element
 		endif
 	endfor
+	if(showGraphs)
+		VP_UpdateLiveHooks()
+	endif
 	return 0
 End
 
@@ -4523,6 +4862,17 @@ Function VP_ValidateCasaRegions(WAVE/T rows, WAVE bounds)
 	return 0
 End
 
+// Appends suffix while keeping the result within Igor 8's 255-byte name limit.
+Function/S VP_SuffixedName(string base, string suffix)
+
+	string   cleaned = CleanupName(base, 0)
+	variable limit   = max(1, 255 - strlen(suffix))
+	if(strlen(cleaned) > limit)
+		cleaned = cleaned[0, limit - 1]
+	endif
+	return cleaned + suffix
+End
+
 // Reserve the fit suffix and numeric uniqueness suffix within Igor8's 255-byte limit.
 // Only a matching fit output may be reused; a measured source is never a destination.
 // Reuses the fit curve of this source and kind, also among base0, base1, ...;
@@ -4535,9 +4885,18 @@ Function/S VP_FitCurveName(WAVE source, string suffix, variable kind)
 	string   base        = CleanupName(NameOfWave(source), 0)
 	variable prefixBytes = max(1, 240 - strlen(suffix))
 	base = base[0, min(strlen(base), prefixBytes) - 1] + suffix
-	string name     = base
-	string freeName = ""
+	string existing = WaveList(base + "*", ";", "")
+	string name     = ""
 	variable i
+	for(i = 0; i < ItemsInList(existing); i += 1)
+		name = StringFromList(i, existing)
+		WAVE/Z candidate = $name
+		if(WaveExists(candidate) && VP_IsFitCurveOf(candidate, source, kind))
+			SetDataFolder previous
+			return name
+		endif
+	endfor
+	string freeName = ""
 	for(i = -1; i < 10000; i += 1)
 		name = SelectString(i < 0, base + num2str(i), base)
 		WAVE/Z candidate = $name
