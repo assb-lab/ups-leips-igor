@@ -2,7 +2,7 @@
 
 VersaProbe の測定データを解析する Igor Pro マクロの管理リポジトリです。UPS・LEIPS に加え、XPS、LEET、REELS、フェルミ端フィット、グラフ整形の処理を含みます。
 
-**バージョン：8.3.9 ／ 対象：Igor Pro 8（64 bit）**
+**バージョン：9.0.0 ／ 対象：Igor Pro 8（64 bit）**
 
 既存の `Macro_VersaProbe_v8_3_8.ipf` を [Macro_VersaProbe.ipf](Macro_VersaProbe.ipf) として初期登録し、8.3.9 で解析・読み込み・導入処理の不具合を修正しました。構成と macOS の導入方法は [cv-analyzer](https://github.com/assb-lab/cv-analyzer) を参考にしています。取り込み元と SHA-256 は [初期登録の記録](docs/initial-import.md) に記載しています。
 
@@ -18,7 +18,7 @@ cd ups-leips-igor
 ./scripts/install_igor_alias.sh
 ```
 
-[導入スクリプト](scripts/install_igor_alias.sh) はリポジトリのソースを参照する Finder エイリアス `Macro_VersaProbe_v8_3_9.ipf` を、次の既存フォルダに作成します。
+[導入スクリプト](scripts/install_igor_alias.sh) はリポジトリのソースを参照する Finder エイリアス `Macro_VersaProbe_v9_0_0.ipf` を、次の既存フォルダに作成します。
 
 ```text
 ~/Documents/WaveMetrics/Igor Pro 8 User Files/Igor Procedures
@@ -32,13 +32,13 @@ ULI_IGOR_PROCEDURES_DIR="/path/to/Igor Procedures" ./scripts/install_igor_alias.
 
 既存の `Macro_VersaProbe.ipf` と `Macro_VersaProbe_v<数字>_<数字>_<数字>.ipf` は、導入先の隣にある `ups-leips-igor-backups/<日時と識別子>/` にバックアップします。新しいエイリアスの作成と全対象のバックアップが成功してから置き換え、旧版の重複読み込みを防ぎます。同名のディレクトリがある場合は中止します。それ以外の名前のプロシージャは操作しません。
 
-作成後は Igor Pro を再起動し、**Macros → Macro_VersaProbe_v8_3_9 → UPS_analysis** からパネルを開きます。コマンドラインからは `UPS_analysis_new()` で起動できます。エイリアスはこのチェックアウトを参照するため、リポジトリを移動した場合は再作成してください。
+作成後は Igor Pro を再起動し、**Macros → Macro_VersaProbe_v9_0_0 → UPS_analysis** からパネルを開きます。コマンドラインからは `UPS_analysis_new()` で起動できます。エイリアスはこのチェックアウトを参照するため、リポジトリを移動した場合は再作成してください。
 
 ### プロシージャを直接開く
 
 1. 同じマクロの旧版が読み込まれていないことを確認します。Igor Procedures に元ファイルがある場合は、先に上記スクリプトで導入するか、元ファイルを同フォルダの外へ退避してください。
 2. Igor Pro の **File → Open File → Procedure** から `Macro_VersaProbe.ipf` を開き、コンパイルします。
-3. **Macros → Macro_VersaProbe_v8_3_9 → UPS_analysis** を選択します。
+3. **Macros → Macro_VersaProbe_v9_0_0 → UPS_analysis** を選択します。
 
 ## 主な処理
 
@@ -146,7 +146,7 @@ IP(V_bias) = hν − (E_cut-off − E_VBM)
 ## 更新方法
 
 - 編集するファイルはリポジトリ内の `Macro_VersaProbe.ipf` です。導入後はエイリアスを通して同じソースが使われます。
-- バージョンを更新する際は、ソース先頭の `// Macro versa Probe v8.3.9`、メニュー名、この README と変更履歴を揃えます。導入スクリプトは先頭コメントからバージョンを読み取ります。
+- バージョンを更新する際は、ソース先頭の `// Macro versa Probe v9.0.0`、メニュー名、この README と変更履歴を揃えます。導入スクリプトは先頭コメントからバージョンを読み取ります。
 - 他の PC では `git pull --ff-only` 後に導入スクリプトを再実行し、Igor Pro を再起動します。
 - 測定データや Igor 実験ファイルはこのリポジトリの管理対象に含めません。
 

@@ -1,11 +1,11 @@
 #pragma TextEncoding = "UTF-8"
 #pragma rtGlobals    = 3 // Use modern global access method and strict wave access.
 
-// Macro versa Probe v8.3.9
+// Macro versa Probe v9.0.0
 // Requirements: IgorPro64 v8.0
 
 Menu "Macros"
-	SubMenu "Macro_VersaProbe_v8_3_9"
+	SubMenu "Macro_VersaProbe_v9_0_0"
 		"XPSload_VP,load XPS data (csv) outputted by Multipak ", XPSload_VP()
 		"XPSsave_VP(),Save txt data for CasaXPS", XPSsave_VP()
 		"Casaload_All(),load XPS data (csv) outputted by CasaXPS ", Casaload_All()
